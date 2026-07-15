@@ -15,6 +15,7 @@ GoA.sendAction = function(type, payload) {
 GoA.handleServerMsg = function(gs) {
   var wasNotInitiative = GoA.state.phase !== 'initiative';
   var nowInitiative = gs.phase === 'initiative';
+  var playerCount = Object.keys(gs.players || {}).length;
   
   GoA.state.phase            = gs.phase;
   GoA.state.players          = gs.players;
@@ -26,6 +27,8 @@ GoA.handleServerMsg = function(gs) {
   GoA.state.mixedTies        = gs.mixedTies || {};
   GoA.state.reverseInitiative = gs.reverseInitiative || false;
   GoA.usedAbilitiesThisTurn  = new Set(gs.usedAbilities || []);
+  
+  console.log(`[GameState] Phase: ${gs.phase}, Players: ${playerCount}, TurnIdx: ${gs.currentTurnIndex}`);
   
   // Reset initiative pad when transitioning to initiative phase
   if (wasNotInitiative && nowInitiative) {
@@ -43,7 +46,8 @@ GoA.createRoom = function() {
   GoA.myName = (GoA.$('nameInput').value || '').trim();
 
   if (GoA.socket) { try { GoA.socket.disconnect(); } catch (_) {} }
-  GoA.socket = io(GoA.SERVER_URL);
+  // Configure Socket.IO reconnection: mobile networks need shorter delays to recover faster
+  GoA.socket = io(GoA.SERVER_URL, { reconnection: true, reconnectionDelay: 500, reconnectionDelayMax: 3000 });
 
   GoA.socket.on('connect', () => {
     GoA.socket.emit('create_room', {
@@ -79,7 +83,8 @@ GoA.joinGame = function(code, opts = {}) {
   GoA.setStatus('Connecting…');
   GoA.gameMode = 'player';
   if (GoA.socket) { try { GoA.socket.disconnect(); } catch (_) {} }
-  GoA.socket = io(GoA.SERVER_URL);
+  // Configure Socket.IO reconnection: mobile networks need shorter delays to recover faster
+  GoA.socket = io(GoA.SERVER_URL, { reconnection: true, reconnectionDelay: 500, reconnectionDelayMax: 3000 });
 
   const joinTimeout = setTimeout(() => {
     if (!GoA.socket || !GoA.socket.connected) {
@@ -136,6 +141,9 @@ GoA._bindCommonSocketEvents = function() {
     GoA.handleServerMsg(gs);
     GoA.$('statusBadge').textContent = 'connected';
     GoA.$('statusBadge').className = 'badge badge-connected';
+    // Proactively update reconnect data whenever we receive game state
+    // Ensures localStorage is fresh in case of unexpected disconnect
+    GoA.updateReconnectDataIfConnected();
   });
 
   GoA.socket.on('ability_toast', (data) => {
@@ -163,6 +171,8 @@ GoA._bindCommonSocketEvents = function() {
     GoA.$('statusBadge').className = 'badge badge-disconnected';
     GoA.toast('Connection lost.');
     try { if (GoA.pendingReturnTimer) clearTimeout(GoA.pendingReturnTimer); } catch (_) {}
+    // Increased grace period: 8 seconds for mobile networks to stabilize
+    // Covers WiFi↔cellular transitions (2-4s) + Socket.IO reconnection attempts (1-2s)
     GoA.pendingReturnTimer = setTimeout(() => {
       if (!GoA.socket || !GoA.socket.connected) {
         try { GoA.saveReconnectData(); } catch (_) {}
@@ -170,12 +180,18 @@ GoA._bindCommonSocketEvents = function() {
         GoA.cleanup({ keepReconnect: true });
         GoA.showLanding();
       }
-    }, 2500);
+    }, 8000);
   });
 
   GoA.socket.on('error', (err) => {
     GoA.setStatus('Network error: ' + (err && err.message ? err.message : err), true);
     GoA.gameMode = null;
+  });
+
+  GoA.socket.on('reconnect', () => {
+    console.log('[Reconnect] Socket.IO reconnected successfully');
+    // Proactively update reconnect data when socket reconnects
+    GoA.updateReconnectDataIfConnected();
   });
 
   GoA.socket.on('pong', (data) => {

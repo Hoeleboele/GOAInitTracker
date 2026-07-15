@@ -490,7 +490,7 @@ io.on('connection', (socket) => {
       socket._roomCode = code;
       socket._playerId = player.id;
       broadcastState(code);
-      console.log(`Player ${player.id} (${name}) rejoined room ${code}`);
+      console.log(`[RECONNECT] Player ${player.id} (${name}) rejoined room ${code} with ${Object.keys(gs.players).length} total players`);
       return;
     }
 

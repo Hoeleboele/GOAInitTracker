@@ -24,6 +24,24 @@ GoA.clearReconnectData = function() {
   GoA.updateReconnectButton();
 };
 
+// ── Proactive reconnect data update (called frequently during active play) ──
+// Only saves if socket is actively connected; prevents stale data on mobile background
+GoA.updateReconnectDataIfConnected = function() {
+  if (!GoA.socket || !GoA.socket.connected) return;
+  try {
+    const data = {
+      code: GoA.sessionCode,
+      playerId: GoA.myId,
+      name: GoA.myName,
+      team: GoA.myTeam,
+      character: GoA.myCharacter,
+      timestamp: Date.now(),
+    };
+    localStorage.setItem(GoA.RECONNECT_KEY, JSON.stringify(data));
+    console.log(`[Reconnect] Data saved: session=${GoA.sessionCode}, id=${GoA.myId}, name=${GoA.myName}`);
+  } catch (_) {}
+};
+
 GoA.loadReconnectData = function() {
   try {
     const raw = localStorage.getItem(GoA.RECONNECT_KEY);
@@ -55,10 +73,21 @@ GoA.doReconnect = function() {
   const data = GoA.loadReconnectData();
   if (!data) return;
 
+  console.log(`[Reconnect] Attempting reconnect to session: ${data.code}, player: ${data.playerId}`);
+
+  // Restore player identity from stored data
   GoA.myName = data.name || '';
   GoA.myTeam = data.team || '';
   GoA.myCharacter = data.character || '';
   GoA.myId = data.playerId || '';
+
+  // Reset game state to clear any stale cached data from previous session
+  // Server will repopulate with current players, turns, and phase on reconnect
+  GoA.state = {
+    phase: 'lobby', players: {}, turns: [], currentTurnIndex: 0,
+    initiativeToken: 'blue', hostCanEndTurn: false, mixedTies: {}, reverseInitiative: false
+  };
+  console.log('[Reconnect] State reset to fresh lobby state');
 
   GoA.setStatus('Reconnecting to session…');
   try {
