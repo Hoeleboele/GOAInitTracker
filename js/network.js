@@ -190,6 +190,12 @@ GoA._bindCommonSocketEvents = function() {
 
   GoA.socket.on('reconnect', () => {
     console.log('[Reconnect] Socket.IO reconnected successfully');
+    // Clear any pending disconnect timer since we're back online
+    try { if (GoA.pendingReturnTimer) { clearTimeout(GoA.pendingReturnTimer); GoA.pendingReturnTimer = null; } } catch (_) {}
+    // Update status badge immediately when reconnection succeeds
+    GoA.$('statusBadge').textContent = 'connected';
+    GoA.$('statusBadge').className = 'badge badge-connected';
+    GoA.toast('Reconnected!');
     // Proactively update reconnect data when socket reconnects
     GoA.updateReconnectDataIfConnected();
   });
