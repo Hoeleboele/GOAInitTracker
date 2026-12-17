@@ -135,6 +135,59 @@ test('group games and player statistics are shared across devices', async ({ bro
   await Promise.all(contexts.map(context => context.close()));
 });
 
+test('champion standings combine players and update after editing games', async ({ page }) => {
+  let games = [];
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route('**/api/groups**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Host'], added: true } });
+    if (request.method() === 'PUT') {
+      const index = games.findIndex(game => game.id === url.pathname.split('/').pop());
+      games[index] = { ...games[index], ...request.postDataJSON() };
+      return route.fulfill({ json: games[index] });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Host'], games } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('button:has-text("Open group")');
+  await page.click('#championsTab');
+  await expect(page.locator('#recordsChampionStats')).toContainText('No champion stats yet');
+  await expect(page.locator('#recordsStats')).toBeHidden();
+  games = [
+    { id: 'one', createdAt: '2026-01-02T00:00:00Z', winner: 'blue', winType: 'kills', players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
+    ] },
+    { id: 'two', createdAt: '2026-01-01T00:00:00Z', winner: 'orange', winType: 'push', players: [
+      { name: 'Carol', champion: 'arien', team: 'blue' }, { name: 'Diane', champion: 'brogan', team: 'orange' },
+    ] },
+  ];
+  await page.click('#refreshRecords');
+  const arien = page.locator('#recordsChampionStats .records-champion-total', { hasText: 'Arien' });
+  const bain = page.locator('#recordsChampionStats .records-champion-total', { hasText: 'Bain' });
+  const brogan = page.locator('#recordsChampionStats .records-champion-total', { hasText: 'Brogan' });
+  await expect(arien).toContainText('1 win / 2 games');
+  await expect(arien).toContainText('50%');
+  await expect(bain).toContainText('0 wins / 1 game');
+  await expect(bain).toContainText('0%');
+  await expect(brogan).toContainText('1 win / 1 game');
+  await expect(brogan).toContainText('100%');
+  await expect(page.locator('#recordsChampionStats .records-champion-total')).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.click('#historyTab');
+  await page.getByRole('button', { name: 'Edit game' }).nth(1).click();
+  await page.selectOption('[name=winner]', 'blue');
+  await page.click('button:has-text("Save game")');
+  await page.click('#championsTab');
+  await expect(arien).toContainText('2 wins / 2 games');
+  await expect(arien).toContainText('100%');
+  await expect(brogan).toContainText('0%');
+  await expect(page.locator('#championsTab')).toHaveAttribute('aria-selected', 'true');
+});
+
 test('reports an unavailable records service', async ({ page }) => {
   await page.route('**/api/groups', route => route.fulfill({ status: 503, json: { error: 'Game records are unavailable. Please try again later.' } }));
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);

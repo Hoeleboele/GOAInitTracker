@@ -83,6 +83,7 @@ window.GoA = window.GoA || {};
     }
 
     const players = new Map();
+    const champions = new Map();
     const rosterNames = new Map();
     (Array.isArray(group.playerNames) ? group.playerNames : []).forEach(name => {
       if (typeof name !== 'string' || !name.trim()) return;
@@ -95,6 +96,10 @@ window.GoA = window.GoA || {};
       if (!players.has(key)) players.set(key, { name: player.name, games: 0, wins: 0, champions: new Map() });
       const stats = players.get(key);
       const won = player.team === game.winner;
+      if (!champions.has(player.champion)) champions.set(player.champion, { games: 0, wins: 0 });
+      const championTotal = champions.get(player.champion);
+      championTotal.games++;
+      if (won) championTotal.wins++;
       stats.games++;
       if (won) stats.wins++;
       if (!stats.champions.has(player.champion)) stats.champions.set(player.champion, { games: 0, wins: 0 });
@@ -117,6 +122,7 @@ window.GoA = window.GoA || {};
     element('recordPlayerNames').innerHTML = sortedRoster.map(name => '<option value="' + escape(name) + '"></option>').join('');
     const percentage = (wins, games) => Math.round(wins / games * 100) + '%';
     element('recordsStats').innerHTML = players.size ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + Array.from(players.values()).sort((first, second) => second.wins / second.games - first.wins / first.games || first.name.localeCompare(second.name)).map(player => '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games</small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>').join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
+    element('recordsChampionStats').innerHTML = champions.size ? '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div>' + Array.from(champions.entries()).sort((first, second) => second[1].wins / second[1].games - first[1].wins / first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + champion.wins + ' ' + (champion.wins === 1 ? 'win' : 'wins') + ' / ' + champion.games + ' ' + (champion.games === 1 ? 'game' : 'games') + '</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') : '<div class="records-empty"><h3>No champion stats yet</h3><p>Record a game to see standings.</p></div>';
   }
 
   function addPlayer(team, player) {
@@ -256,8 +262,9 @@ window.GoA = window.GoA || {};
     try { await navigator.clipboard.writeText(group.code); status('Group code copied.'); }
     catch (error) { status('Select and copy the group code above.'); }
   });
-  ['history', 'stats'].forEach(tab => element(tab + 'Tab').addEventListener('click', () => {
-    ['history', 'stats'].forEach(name => { element(name + 'Tab').setAttribute('aria-selected', String(name === tab)); element(name === 'history' ? 'recordsHistory' : 'recordsStats').hidden = name !== tab; });
+  const recordTabs = { history: 'recordsHistory', stats: 'recordsStats', champions: 'recordsChampionStats' };
+  Object.keys(recordTabs).forEach(tab => element(tab + 'Tab').addEventListener('click', () => {
+    Object.keys(recordTabs).forEach(name => { element(name + 'Tab').setAttribute('aria-selected', String(name === tab)); element(recordTabs[name]).hidden = name !== tab; });
   }));
   function showGameForm(game) {
     editingGameId = game ? game.id : null;

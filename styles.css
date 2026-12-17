@@ -119,7 +119,7 @@ input  { font-family: inherit; outline: none; }
 .records-add-player label { grid-column: 1 / -1; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-add-player button { min-height: 46px; }
 .records-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.records-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line-warm); }
+.records-tabs { display: flex; flex-wrap: wrap; gap: 0 16px; border-bottom: 1px solid var(--line-warm); }
 .records-tabs button { padding: 14px 0; background: none; color: var(--muted); font-size: 14px; font-weight: 700; border-bottom: 2px solid transparent; }
 .records-tabs button[aria-selected=true] { border-color: var(--crystal); color: var(--text); }
 .records-tabs .records-refresh { margin-left: auto; }
@@ -146,6 +146,9 @@ input  { font-family: inherit; outline: none; }
 .records-stat summary strong::after { content: ' +'; color: var(--muted); }
 .records-stat[open] summary strong::after { content: ' −'; }
 .records-stat b { color: var(--crystal-lt); font-size: 18px; }
+.records-champion-total { display: flex; align-items: center; gap: 12px; padding: 16px 4px; }
+.records-champion-total img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
+.records-champion-total b { margin-left: auto; }
 .records-champion-stats { padding: 0 4px 12px; }
 .records-champion-stats > div { padding: 8px 0; }
 .records-champion-stats b { margin-left: auto; font-size: 14px; }
