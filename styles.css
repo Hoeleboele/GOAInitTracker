@@ -109,6 +109,13 @@ input  { font-family: inherit; outline: none; }
 .records-group-head { margin-bottom: 32px; }
 .records-code { font-size: 28px; font-weight: 800; color: var(--text); letter-spacing: 0; }
 .records-roster { padding: 20px; margin-bottom: 28px; border: 1px solid var(--line-warm); border-radius: 6px; background: rgba(30,25,18,.45); }
+.records-backup { padding: 16px 20px; margin-bottom: 16px; border: 1px solid var(--line-warm); border-radius: 6px; background: rgba(30,25,18,.45); }
+.records-backup summary { cursor: pointer; font-size: 15px; font-weight: 700; }
+.records-backup p, .records-backup label { color: var(--muted); font-size: 12px; }
+.records-backup input { max-width: 100%; color: var(--text); }
+.records-backup label { display: block; margin-bottom: 6px; }
+.records-backup button { margin: 4px 8px 4px 0; }
+.records-backup summary:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-roster summary { cursor: pointer; font-size: 18px; font-weight: 700; }
 .records-roster summary:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-roster-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 16px; margin-top: 16px; }

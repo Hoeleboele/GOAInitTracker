@@ -263,6 +263,17 @@
           <div class="records-header-actions"><button class="btn btn-sm btn-ghost" id="copyGroupCode" type="button">Copy code</button><button class="btn btn-sm btn-ghost" id="changeGroup" type="button">Change group</button><button class="btn btn-primary" id="showGameForm" type="button">+ Record game</button></div>
         </div>
         <p id="recordsSpectatorNotice" class="records-spectator-notice" hidden>Spectator mode — viewing only. Anyone with the group code can join as a player.</p>
+        <details class="records-backup">
+          <summary>Backup and restore</summary>
+          <p>Download the current games and player names as a JSON file.</p>
+          <button type="button" class="btn btn-sm btn-secondary" id="exportGroupBackup">Download backup</button>
+          <div id="importGroupBackupControls">
+            <p>Restoring replaces this group's games and player names. Group code and creator access stay unchanged.</p>
+            <label for="importGroupBackup">Backup file</label>
+            <input id="importGroupBackup" type="file" accept=".json,application/json" />
+            <button type="button" class="btn btn-sm btn-secondary" id="restoreGroupBackup">Restore backup</button>
+          </div>
+        </details>
         <details class="records-roster">
           <summary id="recordsRosterToggle">Group players</summary>
           <div class="records-roster-content">
@@ -347,6 +358,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=b369870b30f2"></script>
+  <script src="js/records.js?v=5acc5a9e5098"></script>
 </body>
 </html>

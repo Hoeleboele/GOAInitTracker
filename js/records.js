@@ -212,6 +212,7 @@ window.GoA = window.GoA || {};
     element('recordsSpectatorNotice').hidden = !group.spectator;
     element('showGameForm').hidden = !!group.spectator;
     element('addGroupPlayerForm').hidden = !!group.spectator;
+    element('importGroupBackupControls').hidden = !!group.spectator;
     renderHistory();
     renderDashboard();
     const players = new Map();
@@ -420,6 +421,64 @@ window.GoA = window.GoA || {};
   element('copyGroupCode').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(group.code); status('Group code copied.'); }
     catch (error) { status('Select and copy the group code above.'); }
+  });
+  element('exportGroupBackup').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const code = group.code;
+    button.disabled = true;
+    status('Preparing backup...');
+    try {
+      const current = await request('/api/groups/' + encodeURIComponent(code));
+      const backup = {
+        format: 'goa-group-backup', version: 1, playerNames: current.playerNames,
+        games: current.games.map(game => ({
+          id: game.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
+          players: game.players.map(player => ({ name: player.name, champion: player.champion, team: player.team })),
+        })),
+      };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'goa-group-' + code + '-backup.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status('Backup downloaded.');
+    } catch (error) { status(error.message, true); }
+    button.disabled = false;
+  });
+  element('restoreGroupBackup').addEventListener('click', async event => {
+    if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
+    const button = event.currentTarget;
+    const target = group;
+    const fileInput = element('importGroupBackup');
+    const file = fileInput.files[0];
+    if (!file) { status('Choose a backup file to restore.', true); return; }
+    if (file.size > 10 * 1024 * 1024) { status('Backup files must be 10 MB or smaller.', true); return; }
+    let backup;
+    try { backup = JSON.parse(await file.text()); }
+    catch (error) { status('Could not read the backup JSON file.', true); return; }
+    if (!backup || backup.format !== 'goa-group-backup' || backup.version !== 1 || !Array.isArray(backup.games) || !Array.isArray(backup.playerNames)) {
+      status('Invalid or unsupported group backup.', true);
+      return;
+    }
+    if (group !== target) { status('The group changed. Choose the backup again.', true); return; }
+    if (!window.confirm('Replace all games and player names in group ' + target.code + ' with ' + backup.games.length + ' games and ' + backup.playerNames.length + ' player names from this backup? This cannot be undone.')) return;
+    button.disabled = true;
+    status('Restoring backup...');
+    try {
+      const restored = await request('/api/groups/' + encodeURIComponent(target.code) + '/backup', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(backup),
+      });
+      if (group === target) {
+        group.games = restored.games;
+        group.playerNames = restored.playerNames;
+        resetHistoryFilters();
+        renderGroup();
+      }
+      fileInput.value = '';
+      status('Backup restored. Group code and creator access are unchanged.');
+    } catch (error) { status(error.message, true); }
+    button.disabled = false;
   });
   const recordTabs = { history: 'recordsHistory', dashboard: 'recordsDashboard', stats: 'recordsStats', champions: 'recordsChampionStats' };
   function showRecordTab(tab) {

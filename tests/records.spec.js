@@ -276,6 +276,61 @@ test('dashboard asks for a player when the main-menu name has no games', async (
   await expect(page.locator('#recordsDashboardContent')).toContainText('1 win');
 });
 
+test('downloads a fresh backup and restores it only after confirmation', async ({ page }) => {
+  const game = { id: 'one', createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills', players: [
+    { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
+  ] };
+  let games = [];
+  let playerNames = ['Host'];
+  let restores = 0;
+  await page.route('**/api/groups**', route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames, added: false } });
+    if (pathname.endsWith('/backup')) {
+      restores++;
+      const backup = request.postDataJSON();
+      games = backup.games;
+      playerNames = backup.playerNames;
+      return route.fulfill({ json: { games, playerNames } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', games, playerNames, creatorNames: ['Host'], creatorToken: 'secret' } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  games = [game];
+  playerNames = ['Alice', 'Bob'];
+  await page.locator('.records-backup summary').click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.click('#exportGroupBackup');
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('goa-group-ABCDEFGH-backup.json');
+  const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+  expect(backup).toEqual({ format: 'goa-group-backup', version: 1, playerNames, games });
+  expect(JSON.stringify(backup)).not.toContain('secret');
+  expect(JSON.stringify(backup)).not.toContain('creatorNames');
+
+  await page.locator('#importGroupBackup').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await page.click('#restoreGroupBackup');
+  await expect(page.locator('#recordsStatus')).toContainText('Could not read');
+  expect(restores).toBe(0);
+  await page.locator('#importGroupBackup').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  const cancelled = new Promise(resolve => page.once('dialog', async dialog => { await dialog.dismiss(); resolve(); }));
+  await page.click('#restoreGroupBackup');
+  await cancelled;
+  expect(restores).toBe(0);
+  const accepted = new Promise(resolve => page.once('dialog', async dialog => { await dialog.accept(); resolve(); }));
+  await page.click('#restoreGroupBackup');
+  await accepted;
+  await expect(page.locator('#recordsStatus')).toContainText('Backup restored');
+  await expect(page.locator('#recordsTotalGames')).toHaveText('1');
+  await expect(page.locator('#recordsHistory')).toContainText('Alice');
+  expect(restores).toBe(1);
+});
+
 test('records script URL matches its content', () => {
   const root = path.join(__dirname, '..');
   const script = fs.readFileSync(path.join(root, 'js', 'records.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -474,6 +529,9 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await expect(page.locator('#recordsRoster')).toContainText('Alice');
   await expect(page.locator('#recordsRoster button')).toHaveCount(0);
   await expect(page.locator('#addGroupPlayerForm')).toBeHidden();
+  await page.locator('.records-backup summary').click();
+  await expect(page.locator('#exportGroupBackup')).toBeVisible();
+  await expect(page.locator('#importGroupBackupControls')).toBeHidden();
   await page.click('#dashboardTab');
   await page.selectOption('#dashboardPlayer', 'alice');
   await expect(page.locator('#recordsDashboard')).toContainText('1 win');

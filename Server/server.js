@@ -21,6 +21,7 @@ const app = express();
 const ORIGIN = process.env.ORIGIN || 'https://hoeleboele.github.io';
 
 app.use(cors({ origin: ORIGIN, credentials: true }));
+app.use('/api/groups/:code/backup', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '32kb' }));
 
 const groupCodePattern = /^[A-Z2-9]{8}$/;
@@ -188,6 +189,66 @@ app.post('/api/groups/:code/manage-players', async (req, res) => {
   }
 });
 
+function validRecordedPlayers(players) {
+  return Array.isArray(players) && players.length >= 2 && players.length <= 10 && players.every(player =>
+    player && normalizeGroupPlayerName(player.name) &&
+    typeof player.champion === 'string' && /^[a-z]+$/.test(player.champion) && ['blue', 'orange'].includes(player.team)
+  ) && players.some(player => player.team === 'blue') && players.some(player => player.team === 'orange') &&
+    new Set(players.map(player => normalizeGroupPlayerName(player.name).toLowerCase())).size === players.length &&
+    new Set(players.map(player => player.champion)).size === players.length;
+}
+
+app.put('/api/groups/:code/backup', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const backup = req.body;
+  if (!backup || backup.format !== 'goa-group-backup' || backup.version !== 1 ||
+      !Array.isArray(backup.playerNames) || !Array.isArray(backup.games) ||
+      backup.playerNames.some(name => !normalizeGroupPlayerName(name)) ||
+      new Set(backup.playerNames.map(name => normalizeGroupPlayerName(name).toLowerCase())).size !== backup.playerNames.length) {
+    return res.status(400).json({ error: 'Invalid or unsupported group backup.' });
+  }
+  const ids = new Set();
+  for (const game of backup.games) {
+    if (!game || typeof game.id !== 'string' || !game.id || game.id.includes('/') || game.id === '.' || game.id === '..' ||
+        /^__.*__$/.test(game.id) || Buffer.byteLength(game.id, 'utf8') > 1500 || ids.has(game.id) ||
+        typeof game.createdAt !== 'string' || !Number.isFinite(Date.parse(game.createdAt)) ||
+        !['blue', 'orange'].includes(game.winner) || !['kills', 'push', 'end-game-push'].includes(game.winType) ||
+        !validRecordedPlayers(game.players)) {
+      return res.status(400).json({ error: 'Invalid game in group backup.' });
+    }
+    ids.add(game.id);
+  }
+  const playerNames = backup.playerNames.map(normalizeGroupPlayerName);
+  const games = backup.games.map(game => ({
+    id: game.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
+    players: game.players.map(player => ({ name: normalizeGroupPlayerName(player.name), champion: player.champion, team: player.team })),
+  }));
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const gameCollection = group.collection('games');
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return 'missing';
+      const existing = await transaction.get(gameCollection);
+      const obsolete = existing.docs.filter(doc => !ids.has(doc.id));
+      if (games.length + obsolete.length + 1 > 500) return 'too-large';
+      obsolete.forEach(doc => transaction.delete(doc.ref));
+      games.forEach(({ id, ...game }) => transaction.set(gameCollection.doc(id), game));
+      transaction.update(group, { playerNames });
+      return 'restored';
+    });
+    if (result === 'missing') return res.status(404).json({ error: 'Group not found.' });
+    if (result === 'too-large') return res.status(400).json({ error: 'This backup is too large to restore safely in one transaction.' });
+    games.sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
+    return res.json({ playerNames, games });
+  } catch (error) {
+    console.error('Group restore failed:', error);
+    return res.status(500).json({ error: 'Could not confirm group restore. Refresh the group and check its contents.' });
+  }
+});
+
 async function saveRecordedGame(req, res) {
   if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
   const code = req.params.code.toUpperCase();
@@ -200,15 +261,8 @@ async function saveRecordedGame(req, res) {
   const validPlayedOn = playedOn === undefined || typeof playedOn === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(playedOn) && Number.isFinite(playedOnTimestamp) &&
     new Date(playedOnTimestamp).toISOString().slice(0, 10) === playedOn;
-  const validPlayers = Array.isArray(players) && players.length >= 2 && players.length <= 10 && players.every(player =>
-    player && normalizeGroupPlayerName(player.name) &&
-    typeof player.champion === 'string' && /^[a-z]+$/.test(player.champion) && ['blue', 'orange'].includes(player.team)
-  );
   if (!validPlayedOn) return res.status(400).json({ error: 'Enter a valid match date.' });
-  if (!['blue', 'orange'].includes(winner) || !['kills', 'push', 'end-game-push'].includes(winType) || !validPlayers ||
-      !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') ||
-      new Set(players.map(player => normalizeGroupPlayerName(player.name).toLowerCase())).size !== players.length ||
-      new Set(players.map(player => player.champion)).size !== players.length) {
+  if (!['blue', 'orange'].includes(winner) || !['kills', 'push', 'end-game-push'].includes(winType) || !validRecordedPlayers(players)) {
     return res.status(400).json({ error: 'Enter unique players and champions on both teams, a winner, and a win type.' });
   }
   try {
@@ -229,9 +283,15 @@ async function saveRecordedGame(req, res) {
       if (!saved) return res.status(404).json({ error: 'Group or game not found.' });
       return res.json(saved);
     }
-    if (!(await group.get()).exists) return res.status(404).json({ error: 'Group not found.' });
     game.createdAt = playedAt || new Date().toISOString();
-    const doc = await group.collection('games').add(game);
+    const doc = group.collection('games').doc();
+    const created = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return false;
+      transaction.set(doc, game);
+      return true;
+    });
+    if (!created) return res.status(404).json({ error: 'Group not found.' });
     return res.status(201).json({ id: doc.id, ...game });
   } catch (error) {
     console.error('Game save failed:', error);

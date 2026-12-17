@@ -8,6 +8,8 @@ Game records require the server to be deployed with `FIREBASE_SERVICE_ACCOUNT` s
 
 Expand **Group players** to view and manage the roster. The **Champion stats** tab shows games played and win rates for each champion across all group games, regardless of who played them.
 
+Expand **Backup and restore** to download a JSON backup of the latest saved games and player names. A player can restore that file into any group after confirming: this replaces all games and roster names, including games added since the backup. The destination group code and creator permissions remain unchanged, even if a creator name is absent from the restored roster; credentials are not included in the backup. Spectators can download but not restore using the interface. Files must be at most 10 MB, and an atomic restore can contain at most 499 game writes and deletions combined; larger restores are rejected without changing the group.
+
 The **My dashboard** tab defaults to the main-menu player when that name appears in a recorded game; otherwise select a recorded player. It shows group-specific results, current streak, recent form, champion statistics, the three most frequent opponents, the most frequent teammate, and links to recent matches. Results are ordered by match date; games on the same date follow the order returned in match history. Opening a match clears history filters so that the match is visible.
 
 Run the browser checks with `npm ci`, `npx playwright install chromium webkit`, and `npx playwright test`. The records browser tests simulate the API and do not verify a live Firestore deployment.

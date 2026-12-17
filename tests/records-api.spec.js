@@ -23,9 +23,14 @@ test('creator permissions protect roster management and removal preserves games'
               return { exists: !!data, get: field => data && data[field] };
             },
             collection() {
+              const allGames = async () => ({ docs: (games.get(code) || []).flatMap((data, index) => data ? [{
+                id: String(index), ref: { id: String(index), code, gameId: String(index) }, data: () => data,
+              }] : []) });
               return {
-                orderBy() { return { get: async () => ({ docs: (games.get(code) || []).map((data, index) => ({ id: String(index), data: () => data })) }) }; },
+                get: allGames,
+                orderBy() { return { get: allGames }; },
                 doc(id) {
+                  if (id === undefined) id = String((games.get(code) || []).length);
                   return {
                     id, code, gameId: id,
                     async get() {
@@ -55,6 +60,12 @@ test('creator permissions protect roster management and removal preserves games'
             saved[Number(ref.gameId)] = { ...saved[Number(ref.gameId)], ...data };
           } else documents.set(ref.code, { ...documents.get(ref.code), ...data });
         },
+        set: (ref, data) => {
+          const saved = games.get(ref.code) || [];
+          saved[Number(ref.gameId)] = data;
+          games.set(ref.code, saved);
+        },
+        delete: ref => { delete games.get(ref.code)[Number(ref.gameId)]; },
       });
     },
   };
@@ -143,6 +154,34 @@ test('creator permissions protect roster management and removal preserves games'
     expect(normalized.data.players.map(player => player.name)).toEqual(['Alicesmith', 'Bob']);
     expect((await call('/LEGACY33/manage-players', { action: 'remove', name: 'alice smith', actorName: 'AliceSmith' })).data.creatorNames).toEqual([]);
     expect((await call('/LEGACY33?name=AliceSmith')).data.isCreator).toBe(false);
+
+    const backup = {
+      format: 'goa-group-backup', version: 1, playerNames: ['Alice', 'Bob'],
+      games: [{ id: '0', createdAt: '2026-03-01T10:20:30.000Z', winner: 'blue', winType: 'kills', players: [
+        { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
+      ] }],
+    };
+    const before = JSON.stringify({ documents: documents.get('ABCDEFGH'), games: games.get('ABCDEFGH') });
+    expect((await call('/ABCDEFGH/backup', { ...backup, version: 2 }, {}, 'PUT')).status).toBe(400);
+    expect((await call('/ABCDEFGH/backup', { ...backup, games: [backup.games[0], backup.games[0]] }, {}, 'PUT')).status).toBe(400);
+    expect((await call('/ABCDEFGH/backup', { ...backup, games: [{ ...backup.games[0], createdAt: 'bad' }] }, {}, 'PUT')).status).toBe(400);
+    expect((await call('/ABCDEFGH/backup', { ...backup, games: [{ ...backup.games[0], players: [] }] }, {}, 'PUT')).status).toBe(400);
+    expect(JSON.stringify({ documents: documents.get('ABCDEFGH'), games: games.get('ABCDEFGH') })).toBe(before);
+    expect((await call('/MISSING2/backup', backup, {}, 'PUT')).status).toBe(404);
+    const tooMany = { ...backup, games: Array.from({ length: 500 }, (_, index) => ({ ...backup.games[0], id: String(index) })) };
+    expect((await call('/ABCDEFGH/backup', tooMany, {}, 'PUT')).status).toBe(400);
+    expect(JSON.stringify({ documents: documents.get('ABCDEFGH'), games: games.get('ABCDEFGH') })).toBe(before);
+    await call('/ABCDEFGH/games', { winner: 'orange', winType: 'push', players: backup.games[0].players });
+    const creatorHash = documents.get('ABCDEFGH').creatorTokenHash;
+    const creatorNames = documents.get('ABCDEFGH').creatorNames;
+    const restored = await call('/ABCDEFGH/backup', backup, {}, 'PUT');
+    expect(restored.status).toBe(200);
+    expect(restored.data).toEqual({ playerNames: backup.playerNames, games: backup.games });
+    expect((await call('/ABCDEFGH')).data.games).toEqual(backup.games);
+    expect(documents.get('ABCDEFGH').creatorTokenHash).toBe(creatorHash);
+    expect(documents.get('ABCDEFGH').creatorNames).toEqual(creatorNames);
+    expect((await call('/ABCDEFGH/backup', { ...backup, playerNames: [], games: [] }, {}, 'PUT')).status).toBe(200);
+    expect((await call('/ABCDEFGH')).data.games).toEqual([]);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
