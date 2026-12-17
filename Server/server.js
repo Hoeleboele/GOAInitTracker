@@ -3,6 +3,7 @@ const http = require('http');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const admin = require('firebase-admin');
+const crypto = require('crypto');
 
 // ── Firebase Admin Init ───────────────────────────────────────────────────
 let db = null;
@@ -20,6 +21,94 @@ const app = express();
 const ORIGIN = process.env.ORIGIN || 'https://hoeleboele.github.io';
 
 app.use(cors({ origin: ORIGIN, credentials: true }));
+app.use(express.json({ limit: '32kb' }));
+
+const groupCodePattern = /^[A-HJ-NP-Z2-9]{8}$/;
+
+function makeGroupCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from(crypto.randomBytes(8), byte => alphabet[byte % alphabet.length]).join('');
+}
+
+app.post('/api/groups', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  try {
+    const requestedCode = req.body && req.body.code;
+    if (requestedCode !== undefined && typeof requestedCode !== 'string') {
+      return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding I, O, 0 and 1.' });
+    }
+    const customCode = typeof requestedCode === 'string' ? requestedCode.trim().toUpperCase() : '';
+    if (customCode) {
+      if (!groupCodePattern.test(customCode)) {
+        return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding I, O, 0 and 1.' });
+      }
+      try {
+        await db.collection('recordGroups').doc(customCode).create({ createdAt: new Date().toISOString() });
+      } catch (error) {
+        if (error.code === 6 || error.code === 'already-exists') {
+          return res.status(409).json({ error: 'That group code is already in use. Please choose another.' });
+        }
+        throw error;
+      }
+      return res.status(201).json({ code: customCode });
+    }
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = makeGroupCode();
+      try {
+        await db.collection('recordGroups').doc(code).create({ createdAt: new Date().toISOString() });
+        return res.status(201).json({ code });
+      } catch (error) {
+        if (error.code !== 6 && error.code !== 'already-exists') throw error;
+      }
+    }
+    throw new Error('Unable to allocate a unique group code');
+  } catch (error) {
+    console.error('Group creation failed:', error);
+    return res.status(500).json({ error: 'Could not create group. Please try again.' });
+  }
+});
+
+app.get('/api/groups/:code', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    if (!(await group.get()).exists) return res.status(404).json({ error: 'Group not found.' });
+    const games = await group.collection('games').orderBy('createdAt', 'desc').get();
+    return res.json({ code, games: games.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+  } catch (error) {
+    console.error('Group lookup failed:', error);
+    return res.status(500).json({ error: 'Could not load group. Please try again.' });
+  }
+});
+
+app.post('/api/groups/:code/games', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const { winner, winType, players } = req.body || {};
+  const validPlayers = Array.isArray(players) && players.length >= 2 && players.length <= 10 && players.every(player =>
+    player && typeof player.name === 'string' && player.name.trim().length > 0 && player.name.trim().length <= 30 &&
+    typeof player.champion === 'string' && /^[a-z]+$/.test(player.champion) && ['blue', 'orange'].includes(player.team)
+  );
+  if (!['blue', 'orange'].includes(winner) || !['kills', 'push', 'end-game-push'].includes(winType) || !validPlayers ||
+      !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') ||
+      new Set(players.map(player => player.name.trim().toLowerCase())).size !== players.length ||
+      new Set(players.map(player => player.champion)).size !== players.length) {
+    return res.status(400).json({ error: 'Enter unique players and champions on both teams, a winner, and a win type.' });
+  }
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    if (!(await group.get()).exists) return res.status(404).json({ error: 'Group not found.' });
+    const game = { winner, winType, players: players.map(player => ({ name: player.name.trim(), champion: player.champion, team: player.team })), createdAt: new Date().toISOString() };
+    const doc = await group.collection('games').add(game);
+    return res.status(201).json({ id: doc.id, ...game });
+  } catch (error) {
+    console.error('Game save failed:', error);
+    return res.status(500).json({ error: 'Could not save game. Please try again.' });
+  }
+});
 
 const server = http.createServer(app);
 const io = new Server(server, {

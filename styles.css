@@ -80,6 +80,84 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 button { font-family: inherit; cursor: pointer; border: none; outline: none; }
 input  { font-family: inherit; outline: none; }
 
+[hidden] { display: none !important; }
+
+.records { min-height: 100vh; background: linear-gradient(160deg, #171b1b, #13100d 55%); }
+.records-header { min-height: 78px; padding: 16px max(24px, calc((100% - 1040px) / 2)); border-bottom: 1px solid var(--line-warm); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.records-header h1 { font-size: 20px; }
+.records-brand, .records-kicker { color: var(--scroll-lt); font-size: 11px; font-weight: 800; letter-spacing: 0; }
+.records-main { max-width: 1040px; margin: auto; padding: 40px 24px 80px; }
+.records-entry { display: grid; grid-template-columns: 1fr 320px; gap: 64px; align-items: start; padding: 48px 0; }
+.records-intro { min-height: 330px; padding: 32px 0; background: linear-gradient(90deg, rgba(19,16,13,.4), rgba(19,16,13,.86)), url('GuardsBoxArt.jpeg') center / cover; }
+.records-intro h2 { font-size: 32px; line-height: 1.15; max-width: 400px; margin: 14px 0; }
+.records-intro p, .records-empty p { color: var(--muted); }
+.records-entry-actions, .records-create, .records-join { display: grid; gap: 12px; }
+.records-entry-actions { padding-top: 40px; }
+.records-divider { color: var(--muted); font-size: 11px; font-weight: 700; text-align: center; padding: 12px 0; }
+.records-create label, .records-join label, .records-player-row label, .records-result-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.records-create small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.records-create input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
+.records select { width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
+.records input:focus-visible, .records select:focus-visible, .records button:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
+.records-group-head, .records-section-head, .records-match-meta, .records-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.records-group-head { margin-bottom: 32px; }
+.records-code { font-size: 28px; font-weight: 800; color: var(--text); letter-spacing: 0; }
+.records-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.records-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line-warm); }
+.records-tabs button { padding: 14px 0; background: none; color: var(--muted); font-size: 14px; font-weight: 700; border-bottom: 2px solid transparent; }
+.records-tabs button[aria-selected=true] { border-color: var(--crystal); color: var(--text); }
+.records-tabs .records-refresh { margin-left: auto; }
+.records-list-heading { margin: 28px 0 12px; color: var(--muted); font-size: 11px; font-weight: 800; }
+.records-match { border: 1px solid var(--line-warm); border-radius: 6px; margin-bottom: 12px; background: rgba(30,25,18,.65); overflow: hidden; }
+.records-match-meta { padding: 12px 16px; border-bottom: 1px solid var(--line-warm); font-size: 12px; font-weight: 700; color: var(--scroll-lt); }
+.records-match-meta time { color: var(--muted); font-weight: 400; }
+.records-match-teams { display: grid; grid-template-columns: 1fr 1fr; }
+.records-match-team { padding: 16px; min-width: 0; }
+.records-match-team + .records-match-team { border-left: 1px solid var(--line-warm); }
+.records-match-team strong { color: var(--crystal); font-size: 13px; }
+.records-match-team.orange strong { color: var(--orange-lt); }
+.records-match-team > div { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; }
+.records-match-player, .records-champion-stats > div { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+.records-match-player img, .records-champion-stats img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
+.records-match-player small, .records-stat small { display: block; color: var(--muted); font-size: 11px; }
+.records-empty { text-align: center; padding: 70px 16px; }
+.records-empty h3 { font-size: 16px; }
+.records-stat { border-bottom: 1px solid var(--line-warm); }
+.records-stat summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; padding: 16px 4px; list-style: none; }
+.records-stat summary::-webkit-details-marker { display: none; }
+.records-stat summary strong::after { content: ' +'; color: var(--muted); }
+.records-stat[open] summary strong::after { content: ' −'; }
+.records-stat b { color: var(--crystal-lt); font-size: 18px; }
+.records-champion-stats { padding: 0 4px 12px; }
+.records-champion-stats > div { padding: 8px 0; }
+.records-champion-stats b { margin-left: auto; font-size: 14px; }
+.records-section-head { margin-bottom: 24px; }
+.records-section-head h2 { font-size: 24px; }
+.records-section-head h3 { font-size: 16px; }
+.records-result-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 600px; }
+.records-players-head { margin: 36px 0 12px; }
+.records-player-row { display: grid; grid-template-columns: 1fr 1fr 140px 40px; gap: 12px; align-items: end; padding: 12px 0; border-top: 1px solid var(--line-warm); }
+.records-player-row input { min-width: 0; min-height: 46px; padding: 10px; font-size: 14px; border-radius: 6px; }
+.records-remove { width: 40px; height: 46px; background: transparent; color: var(--muted); font-size: 24px; }
+.records-save { margin-top: 24px; }
+.records-status { min-height: 20px; color: var(--crystal-lt); font-size: 13px; }
+.records-status.error { color: #ff7777; }
+@media (max-width: 650px) {
+  .records-header { padding: 14px 16px; }
+  .records-main { padding: 24px 16px 60px; }
+  .records-entry { grid-template-columns: 1fr; gap: 0; padding: 0; }
+  .records-intro { min-height: 210px; }
+  .records-intro h2 { font-size: 26px; }
+  .records-entry-actions { padding-top: 16px; }
+  .records-group-head { align-items: flex-start; flex-direction: column; }
+  .records-match-teams { grid-template-columns: 1fr; }
+  .records-match-team + .records-match-team { border-left: 0; border-top: 1px solid var(--line-warm); }
+  .records-result-fields { grid-template-columns: 1fr 1fr; }
+  .records-player-row { grid-template-columns: 1fr 1fr 40px; }
+  .records-player-row label:first-child { grid-column: 1 / 3; }
+  .records-player-row .records-remove { grid-column: 3; grid-row: 1; }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    LANDING PAGE
    ═══════════════════════════════════════════════════════════════════════════ */
