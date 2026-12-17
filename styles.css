@@ -106,10 +106,11 @@ input  { font-family: inherit; outline: none; }
 .records-group-head, .records-section-head, .records-match-meta, .records-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .records-group-head { margin-bottom: 32px; }
 .records-code { font-size: 28px; font-weight: 800; color: var(--text); letter-spacing: 0; }
-.records-roster { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 16px; padding: 20px; margin-bottom: 28px; border: 1px solid var(--line-warm); border-radius: 6px; background: rgba(30,25,18,.45); }
-.records-roster-heading { grid-column: 1 / -1; }
-.records-roster-heading h2 { font-size: 18px; }
-.records-roster-heading p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.records-roster { padding: 20px; margin-bottom: 28px; border: 1px solid var(--line-warm); border-radius: 6px; background: rgba(30,25,18,.45); }
+.records-roster summary { cursor: pointer; font-size: 18px; font-weight: 700; }
+.records-roster summary:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
+.records-roster-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 16px; margin-top: 16px; }
+.records-roster-content p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 12px; }
 .records-roster-list { display: flex; flex-wrap: wrap; align-content: start; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .records-roster-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line-warm); border-radius: 16px; color: var(--text); font-size: 13px; }
 .records-roster-list li small { color: var(--muted); }
@@ -174,7 +175,7 @@ input  { font-family: inherit; outline: none; }
   .records-intro h2 { font-size: 26px; }
   .records-entry-actions { padding-top: 16px; }
   .records-group-head { align-items: flex-start; flex-direction: column; }
-  .records-roster { grid-template-columns: 1fr; }
+  .records-roster-content { grid-template-columns: 1fr; }
   .records-add-player { grid-template-columns: 1fr; }
   .records-add-player label { grid-column: auto; }
   .records-match-teams { grid-template-columns: 1fr; }

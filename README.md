@@ -6,6 +6,6 @@ For newly created groups, creator access is saved in the creating browser. Creat
 
 Game records require the server to be deployed with `FIREBASE_SERVICE_ACCOUNT` set to a Firebase service account JSON string and Firestore enabled. The service account needs permission to read and write the `recordGroups` collection and its `games` subcollections. Without Firestore, the records API returns an error instead of saving temporary data. Deploy both the updated server and the static site to enable records across devices. The client uses the server URL in `js/constants.js`; configure the server's `ORIGIN` environment variable to match the site's origin when hosting elsewhere.
 
-The **Champion stats** tab shows games played and win rates for each champion across all group games, regardless of who played them.
+Expand **Group players** to view and manage the roster. The **Champion stats** tab shows games played and win rates for each champion across all group games, regardless of who played them.
 
 Run the browser checks with `npm ci`, `npx playwright install chromium`, and `npx playwright test`. The records browser tests simulate the API and do not verify a live Firestore deployment.

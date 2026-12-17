@@ -49,6 +49,13 @@ test('group games and player statistics are shared across devices', async ({ bro
   await first.click('#toggleCreateGroup');
   await first.click('#createGroup');
   await expect(first.locator('#recordsCode')).toHaveText('ABCDEFGH');
+  await expect(first.locator('#addGroupPlayerForm')).toBeHidden();
+  await first.locator('#recordsRosterToggle').focus();
+  await first.keyboard.press('Enter');
+  await expect(first.locator('#addGroupPlayerForm')).toBeVisible();
+  await first.keyboard.press('Enter');
+  await expect(first.locator('#addGroupPlayerForm')).toBeHidden();
+  await first.keyboard.press('Enter');
   await expect(first.locator('#recordsRoster')).toContainText('Host');
   await first.fill('#newGroupPlayerName', ' c arol ');
   await first.click('#addGroupPlayerForm button[type=submit]');
@@ -80,6 +87,8 @@ test('group games and player statistics are shared across devices', async ({ bro
   await second.fill('#groupCodeInput', 'abcdefgh');
   await second.click('button:has-text("Open group")');
   await expect(second.locator('#recordsHistory')).toContainText('Alice');
+  await expect(second.locator('#addGroupPlayerForm')).toBeHidden();
+  await second.click('#recordsRosterToggle');
   await expect(second.locator('#recordsRoster')).toContainText('Diane');
   await expect(second.locator('#recordsRoster')).toContainText('Carol');
   await expect(second.locator('#recordsRoster')).toContainText('Host');
@@ -330,6 +339,7 @@ test('creators can delegate access and remove roster players without changing hi
     await host.click('#btnRecords');
     await host.click('#toggleCreateGroup');
     await host.click('#createGroup');
+    await host.click('#recordsRosterToggle');
     await host.fill('#newGroupPlayerName', 'Alice');
     await host.click('#addGroupPlayerForm button[type=submit]');
     await expect(host.getByRole('button', { name: 'Grant creator access to Alice' })).toBeVisible();
@@ -338,6 +348,7 @@ test('creators can delegate access and remove roster players without changing hi
     await member.click('#btnRecords');
     await member.fill('#groupCodeInput', 'ABCDEFGH');
     await member.click('button:has-text("Open group")');
+    await member.click('#recordsRosterToggle');
     await expect(member.getByRole('button', { name: 'Remove Host from group' })).toHaveCount(0);
     host.once('dialog', dialog => dialog.accept());
     await host.getByRole('button', { name: 'Grant creator access to Alice' }).click();
@@ -358,6 +369,7 @@ test('creators can delegate access and remove roster players without changing hi
     await host.reload();
     await host.click('#btnRecords');
     await host.click('button:has-text("Open group")');
+    await host.click('#recordsRosterToggle');
     await expect(host.getByRole('button', { name: 'Remove Host from group' })).toBeVisible();
   } finally {
     await Promise.all(contexts.map(context => context.close()));
