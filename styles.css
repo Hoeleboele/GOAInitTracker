@@ -238,6 +238,8 @@ input  { font-family: inherit; outline: none; }
   .records-dashboard-champion img { width: 64px; height: 64px; }
   .records-header { padding: 14px 16px; }
   .records-main { padding: 24px 16px 60px; }
+  .records-tools { column-gap: 4px; }
+  .records-tools summary { padding-inline: 5px; font-size: 12px; }
   .records-entry { grid-template-columns: 1fr; gap: 0; padding: 0; }
   .records-intro { min-height: 210px; }
   .records-intro h2 { font-size: 26px; }

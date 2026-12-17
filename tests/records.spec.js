@@ -706,10 +706,11 @@ test('match dates can be changed and history shows the weekday', async ({ page }
 });
 
 test('group controls stay compact and usable on desktop and mobile', async ({ page }) => {
-  await page.route('**/api/groups**', route => {
+  await page.route('**/api/groups**', async route => {
     if (new URL(route.request().url()).pathname.endsWith('/players')) {
       return route.fulfill({ json: { playerNames: ['Host'], added: true } });
     }
+    await new Promise(resolve => setTimeout(resolve, 150));
     return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Host'], games: [] } });
   });
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
@@ -717,6 +718,8 @@ test('group controls stay compact and usable on desktop and mobile', async ({ pa
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('#joinGroupForm button');
+  await expect(page.locator('#recordsGroup')).toBeVisible();
+  await page.addStyleTag({ content: '.records-tools summary { font-family: monospace; }' });
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     const tools = await page.locator('.records-tools').boundingBox();
