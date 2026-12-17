@@ -1,4 +1,6 @@
-const { test, expect } = require('@playwright/test');
+const { test, expect, webkit, devices } = require('@playwright/test');
+const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -142,6 +144,43 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(second.locator('#gameFormTitle')).toHaveText('Record a game');
   await expect(second.locator('[name=winner]')).toHaveValue('');
   await Promise.all(contexts.map(context => context.close()));
+});
+
+test('records script URL matches its content', () => {
+  const root = path.join(__dirname, '..');
+  const script = fs.readFileSync(path.join(root, 'js', 'records.js'), 'utf8').replace(/\r\n/g, '\n');
+  const version = crypto.createHash('sha256').update(script).digest('hex').slice(0, 12);
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  expect(html).toContain('<script src="js/records.js?v=' + version + '"></script>');
+});
+
+test('record tabs respond to mobile WebKit touch', async () => {
+  const browser = await webkit.launch();
+  const context = await browser.newContext({ ...devices['iPhone 13'] });
+  try {
+    await context.route('**/socket.io/socket.io.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    await context.route('**/api/groups**', route => route.fulfill({ json: {
+      code: 'ABCDEFGH', playerNames: ['Host'], games: [],
+    } }));
+    const page = await context.newPage();
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+    await page.fill('#nameInput', 'Host');
+    await page.tap('#btnRecords');
+    await page.fill('#groupCodeInput', 'ABCDEFGH');
+    await page.tap('#joinGroupForm button');
+    await page.tap('#championsTab');
+    await expect(page.locator('#recordsChampionStats')).toBeVisible();
+    await expect(page.locator('#championsTab')).toHaveAttribute('aria-selected', 'true');
+    await page.tap('#statsTab');
+    await expect(page.locator('#recordsStats')).toBeVisible();
+    await page.tap('#historyTab');
+    await expect(page.locator('#recordsHistory')).toBeVisible();
+    await page.tap('#championsTab');
+    await expect(page.locator('#recordsChampionStats')).toBeVisible();
+  } finally {
+    await context.close();
+    await browser.close();
+  }
 });
 
 test('champion standings combine players and update after editing games', async ({ page }) => {
