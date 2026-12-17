@@ -94,6 +94,8 @@ input  { font-family: inherit; outline: none; }
 .records-intro h2 { font-size: 32px; line-height: 1.15; max-width: 400px; margin: 14px 0; }
 .records-intro p, .records-empty p { color: var(--muted); }
 .records-entry-actions, .records-create, .records-join { display: grid; gap: 12px; }
+.records-join small, .records-spectator-notice { color: var(--muted); font-size: 12px; }
+.records-spectator-notice { margin: -16px 0 24px; }
 .records-entry-actions { padding-top: 40px; }
 .records-create-option { border-top: 1px solid var(--line-warm); }
 .records-create-option summary { cursor: pointer; color: var(--text); font-size: 14px; font-weight: 700; padding: 16px 0; }

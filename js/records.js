@@ -45,15 +45,17 @@ window.GoA = window.GoA || {};
     element('historyWinnerFilter').value = '';
   }
 
-  async function openGroup(code, playerName) {
+  async function openGroup(code, playerName, spectator = false) {
     status('Loading group...');
     try {
       code = code.toUpperCase();
       let token = '';
       let storageError = false;
-      try { token = creatorToken(code); }
-      catch (error) { storageError = true; }
-      const loaded = await request('/api/groups/' + encodeURIComponent(code) + '?name=' + encodeURIComponent(GoA.getPlayerName()), {
+      if (!spectator) {
+        try { token = creatorToken(code); }
+        catch (error) { storageError = true; }
+      }
+      const loaded = await request('/api/groups/' + encodeURIComponent(code) + (spectator ? '' : '?name=' + encodeURIComponent(GoA.getPlayerName())), {
         headers: token ? { 'X-Creator-Token': token } : {},
       });
       if (playerName) {
@@ -68,7 +70,7 @@ window.GoA = window.GoA || {};
         resetHistoryFilters();
         dashboardPlayer = null;
       }
-      group = { ...loaded, playerNames: loaded.playerNames || [], creatorToken: token };
+      group = { ...loaded, playerNames: loaded.playerNames || [], creatorToken: token, spectator, isCreator: !spectator && loaded.isCreator };
       try { localStorage.setItem('goa_record_group', group.code); } catch (error) {}
       element('recordsCode').textContent = group.code;
       element('groupCodeInput').value = group.code;
@@ -121,7 +123,7 @@ window.GoA = window.GoA || {};
     results.innerHTML = '<div class="records-list-heading"><span>RECENT MATCHES</span><span class="records-count">Showing ' + filteredGames.length + ' of ' + games.length + '</span></div>' + filteredGames.map(game => {
       const date = new Date(game.createdAt);
       const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-      return '<article class="records-match" data-game-id="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time datetime="' + escape(game.createdAt) + '">' + escape(dateLabel) + '</time><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div><div class="records-match-teams">' + teamsForGame(game) + '</div></article>';
+      return '<article class="records-match" data-game-id="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time datetime="' + escape(game.createdAt) + '">' + escape(dateLabel) + '</time>' + (group.spectator ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button>') + '</div><div class="records-match-teams">' + teamsForGame(game) + '</div></article>';
     }).join('');
   }
 
@@ -207,6 +209,9 @@ window.GoA = window.GoA || {};
   }
 
   function renderGroup() {
+    element('recordsSpectatorNotice').hidden = !group.spectator;
+    element('showGameForm').hidden = !!group.spectator;
+    element('addGroupPlayerForm').hidden = !!group.spectator;
     renderHistory();
     renderDashboard();
     const players = new Map();
@@ -303,7 +308,6 @@ window.GoA = window.GoA || {};
   }
 
   element('btnRecords').addEventListener('click', () => {
-    if (!GoA.requirePlayerName()) return;
     GoA.setStatus('');
     element('landing').style.display = 'none';
     element('records').hidden = false;
@@ -349,17 +353,22 @@ window.GoA = window.GoA || {};
   element('createGroupCodeInput').addEventListener('input', event => {
     event.currentTarget.value = event.currentTarget.value.toUpperCase();
   });
-  element('joinGroupForm').addEventListener('submit', event => {
+  element('joinGroupForm').addEventListener('submit', async event => {
     event.preventDefault();
+    const spectator = event.submitter === element('spectateGroup');
     const name = normalizeName(GoA.getPlayerName());
-    if (!name) {
+    if (!spectator && !name) {
       status('Enter your name on the main menu first.', true);
       return;
     }
-    openGroup(element('groupCodeInput').value.trim(), name);
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button[type=submit]'));
+    buttons.forEach(button => { button.disabled = true; });
+    await openGroup(element('groupCodeInput').value.trim(), spectator ? '' : name, spectator);
+    buttons.forEach(button => { button.disabled = false; });
   });
   element('addGroupPlayerForm').addEventListener('submit', async event => {
     event.preventDefault();
+    if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
     const form = event.currentTarget;
     const input = element('newGroupPlayerName');
     const button = form.querySelector('[type=submit]');
@@ -407,7 +416,7 @@ window.GoA = window.GoA || {};
     } catch (error) { status(error.message, true); button.disabled = false; }
   });
   element('changeGroup').addEventListener('click', () => selectView('entry'));
-  element('refreshRecords').addEventListener('click', () => openGroup(group.code));
+  element('refreshRecords').addEventListener('click', () => openGroup(group.code, '', group.spectator));
   element('copyGroupCode').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(group.code); status('Group code copied.'); }
     catch (error) { status('Select and copy the group code above.'); }
@@ -435,6 +444,7 @@ window.GoA = window.GoA || {};
   element('playerStatsSort').addEventListener('change', renderGroup);
   element('championStatsSort').addEventListener('change', renderGroup);
   function showGameForm(game) {
+    if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
     editingGameId = game ? game.id : null;
     element('recordGameForm').reset();
     element('recordPlayers').innerHTML = '';
@@ -477,6 +487,7 @@ window.GoA = window.GoA || {};
   });
   element('recordGameForm').addEventListener('submit', async event => {
     event.preventDefault();
+    if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
     const form = event.currentTarget;
     const players = Array.from(element('recordPlayers').children).map(row => ({ name: normalizeName(row.querySelector('[name=player]').value), champion: row.querySelector('[name=champion]').value, team: row.querySelector('[name=team]').value }));
     if (players.length < 2 || !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') || players.some(player => !player.name || player.name.length > 30) || new Set(players.map(player => player.name.toLowerCase())).size !== players.length || new Set(players.map(player => player.champion)).size !== players.length) {

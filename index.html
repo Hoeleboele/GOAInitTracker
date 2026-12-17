@@ -243,6 +243,8 @@
             <label for="groupCodeInput">Group code</label>
             <input id="groupCodeInput" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter 8-character code" required />
             <button class="btn btn-secondary" type="submit">Open group</button>
+            <button class="btn btn-ghost" id="spectateGroup" type="submit">View as spectator</button>
+            <small>Spectator mode hides editing controls; anyone with the code can join as a player.</small>
           </form>
           <details class="records-create-option">
             <summary id="toggleCreateGroup">Create a group</summary>
@@ -260,10 +262,11 @@
           <div><span class="records-kicker">GROUP CODE</span><div class="records-code" id="recordsCode"></div></div>
           <div class="records-header-actions"><button class="btn btn-sm btn-ghost" id="copyGroupCode" type="button">Copy code</button><button class="btn btn-sm btn-ghost" id="changeGroup" type="button">Change group</button><button class="btn btn-primary" id="showGameForm" type="button">+ Record game</button></div>
         </div>
+        <p id="recordsSpectatorNotice" class="records-spectator-notice" hidden>Spectator mode — viewing only. Anyone with the group code can join as a player.</p>
         <details class="records-roster">
           <summary id="recordsRosterToggle">Group players</summary>
           <div class="records-roster-content">
-            <p>Manage names available when recording a game.</p>
+            <p>Names available when recording a game.</p>
             <ul id="recordsRoster" class="records-roster-list"></ul>
             <form id="addGroupPlayerForm" class="records-add-player">
               <label for="newGroupPlayerName">Add a player name</label>
@@ -344,6 +347,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=0d60b847c4fa"></script>
+  <script src="js/records.js?v=b369870b30f2"></script>
 </body>
 </html>

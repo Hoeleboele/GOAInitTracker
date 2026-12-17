@@ -414,12 +414,15 @@ test('reports an unavailable records service', async ({ page }) => {
   await expect(page.locator('#createGroup')).toBeEnabled();
 });
 
-test('requires a menu name for records, online play and reconnect, but not offline play', async ({ page }) => {
+test('requires a menu name for joining records, online play and reconnect, but not offline play', async ({ page }) => {
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.fill('#nameInput', '   ');
   await page.click('#btnRecords');
-  await expect(page.locator('#records')).toBeHidden();
-  await expect(page.locator('#landingStatus')).toContainText('Enter your name');
+  await expect(page.locator('#recordsEntry')).toBeVisible();
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button[type=submit]:first-of-type');
+  await expect(page.locator('#recordsStatus')).toContainText('Enter your name');
+  await page.click('#recordsHome');
   await page.click('#btnPlayOnline');
   await expect(page.locator('#landingMain')).toBeHidden();
   await expect(page.locator('#nameInput')).toBeFocused();
@@ -440,6 +443,67 @@ test('requires a menu name for records, online play and reconnect, but not offli
   await page.fill('#nameInput', '');
   await page.click('#btnPlayOffline');
   await expect(page.locator('#viewOfflineSetup')).toBeVisible();
+});
+
+test('spectators view a group without joining its roster or editing', async ({ page }) => {
+  const requests = [];
+  await page.route('**/api/groups**', route => {
+    const request = route.request();
+    requests.push({ method: request.method(), url: request.url(), token: request.headers()['x-creator-token'] });
+    if (new URL(request.url()).pathname.endsWith('/players')) {
+      return route.fulfill({ json: { playerNames: ['Alice', 'Host'], added: true } });
+    }
+    return route.fulfill({ json: {
+      code: 'ABCDEFGH', playerNames: ['Alice'], creatorNames: [], isCreator: true, games: [{
+        id: 'one', createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills',
+        players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+      }],
+    } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.evaluate(() => localStorage.setItem('goa_record_creator_ABCDEFGH', 'stored-token'));
+  await page.fill('#nameInput', '');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#spectateGroup');
+  await expect(page.locator('#recordsSpectatorNotice')).toBeVisible();
+  await expect(page.locator('#recordsHistory')).toContainText('Alice');
+  await expect(page.locator('#showGameForm')).toBeHidden();
+  await expect(page.locator('[data-edit-game]')).toHaveCount(0);
+  await page.click('#recordsRosterToggle');
+  await expect(page.locator('#recordsRoster')).toContainText('Alice');
+  await expect(page.locator('#recordsRoster button')).toHaveCount(0);
+  await expect(page.locator('#addGroupPlayerForm')).toBeHidden();
+  await page.click('#dashboardTab');
+  await page.selectOption('#dashboardPlayer', 'alice');
+  await expect(page.locator('#recordsDashboard')).toContainText('1 win');
+  await page.click('#refreshRecords');
+  await expect(page.locator('#recordsSpectatorNotice')).toBeVisible();
+  await expect(page.locator('#showGameForm')).toBeHidden();
+  await page.evaluate(() => {
+    document.getElementById('showGameForm').click();
+    document.getElementById('addGroupPlayerForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    document.getElementById('recordGameForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('#recordsStatus')).toContainText('view only');
+  await expect(page.locator('#gameFormSection')).toBeHidden();
+  expect(requests).toHaveLength(2);
+  expect(requests.every(request => request.method === 'GET' && !request.token && !new URL(request.url).search)).toBe(true);
+
+  await page.click('#recordsHome');
+  await page.fill('#nameInput', 'Host');
+  await page.click('#btnRecords');
+  await page.click('#spectateGroup');
+  await expect(page.locator('#recordsSpectatorNotice')).toBeVisible();
+  expect(requests.at(-1).token).toBeUndefined();
+  expect(new URL(requests.at(-1).url).search).toBe('');
+  await page.click('#changeGroup');
+  await page.getByRole('button', { name: 'Open group', exact: true }).click();
+  await expect(page.locator('#recordsSpectatorNotice')).toBeHidden();
+  await expect(page.locator('#showGameForm')).toBeVisible();
+  await expect(page.locator('#addGroupPlayerForm')).toBeVisible();
+  await expect(page.locator('[data-edit-game]')).toHaveCount(1);
+  expect(requests.some(request => request.method === 'POST' && request.url.endsWith('/players'))).toBe(true);
 });
 
 test('creates a group with a custom code', async ({ page }) => {
