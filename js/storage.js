@@ -19,6 +19,13 @@ GoA.getPlayerName = function() {
   return input ? GoA.savePlayerName(input.value) : GoA.loadPlayerName();
 };
 
+GoA.requirePlayerName = function() {
+  if (GoA.getPlayerName()) return true;
+  GoA.$('nameInput').focus();
+  GoA.setStatus('Enter your name first.', true);
+  return false;
+};
+
 // ── Reconnect data persistence ────────────────────────────────────────────
 GoA.saveReconnectData = function() {
   try {
@@ -88,11 +95,12 @@ GoA.updateReconnectButton = function() {
 GoA.doReconnect = function() {
   const data = GoA.loadReconnectData();
   if (!data) return;
+  if (!GoA.requirePlayerName()) return;
 
   console.log(`[Reconnect] Attempting reconnect to session: ${data.code}, player: ${data.playerId}`);
 
   // Restore player identity from stored data
-  GoA.myName = GoA.getPlayerName() || data.name || '';
+  GoA.myName = GoA.getPlayerName();
   GoA.savePlayerName(GoA.myName);
   const nameInput = GoA.$('nameInput');
   if (nameInput) nameInput.value = GoA.myName;

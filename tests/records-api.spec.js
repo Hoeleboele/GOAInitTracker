@@ -75,8 +75,9 @@ test('creator permissions protect roster management and removal preserves games'
       });
       return { status: response.status, data: await response.json() };
     }
-    const created = await call('', { code: 'ABCDEFGH', name: 'Host' });
+    const created = await call('', { code: 'ABCDEFGH', name: ' h o s t ' });
     expect(created.status).toBe(201);
+    expect(created.data.playerNames).toEqual(['Host']);
     const token = created.data.creatorToken;
     expect(token).toMatch(/^[a-f0-9]{64}$/);
     expect(documents.get('ABCDEFGH').creatorTokenHash).not.toBe(token);
@@ -116,6 +117,27 @@ test('creator permissions protect roster management and removal preserves games'
     expect((await call('/ABCDEFGH?name=Alice')).data.isCreator).toBe(false);
     documents.set('LEGACY22', { playerNames: ['Host'] });
     expect((await call('/LEGACY22/manage-players', { action: 'grant', name: 'Host', actorName: 'Host' })).status).toBe(403);
+    documents.set('LEGACY33', { playerNames: ['alice smith', ' AliceSmith ', 'bob'], creatorNames: ['alice smith'] });
+    games.set('LEGACY33', [{ createdAt: original.createdAt, winner: 'blue', winType: 'kills', players: [
+      { name: 'alice smith', champion: 'arien', team: 'blue' }, { name: 'bob', champion: 'bain', team: 'orange' },
+    ] }]);
+    const legacy = await call('/LEGACY33?name=AliceSmith');
+    expect(legacy.data.playerNames).toEqual(['Alicesmith', 'Bob']);
+    expect(legacy.data.creatorNames).toEqual(['Alicesmith']);
+    expect(legacy.data.isCreator).toBe(true);
+    expect(legacy.data.games[0].players[0].name).toBe('Alicesmith');
+    expect((await call('/LEGACY33/players', { name: ' aLICe smith ' })).data.added).toBe(false);
+    expect((await call('/LEGACY33/players', { name: ' c arol ' })).data.playerNames).toEqual(['Alicesmith', 'Bob', 'Carol']);
+    expect((await call('/LEGACY33/players', { name: ' 2 fast ' })).data.playerNames).toContain('2fast');
+    const duplicate = { winner: 'blue', winType: 'kills', players: [
+      { name: 'alice smith', champion: 'arien', team: 'blue' }, { name: 'ALICESMITH', champion: 'bain', team: 'orange' },
+    ] };
+    expect((await call('/LEGACY33/games', duplicate)).status).toBe(400);
+    duplicate.players[1].name = 'b ob';
+    const normalized = await call('/LEGACY33/games', duplicate);
+    expect(normalized.data.players.map(player => player.name)).toEqual(['Alicesmith', 'Bob']);
+    expect((await call('/LEGACY33/manage-players', { action: 'remove', name: 'alice smith', actorName: 'AliceSmith' })).data.creatorNames).toEqual([]);
+    expect((await call('/LEGACY33?name=AliceSmith')).data.isCreator).toBe(false);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }

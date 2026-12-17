@@ -25,10 +25,24 @@ app.use(express.json({ limit: '32kb' }));
 
 const groupCodePattern = /^[A-Z2-9]{8}$/;
 
+function formatGroupPlayerName(value) {
+  return value.replace(/\s+/g, '').replace(/^./u, first => first.toUpperCase());
+}
+
 function normalizeGroupPlayerName(value) {
   if (typeof value !== 'string') return null;
-  const name = value.trim();
+  const name = formatGroupPlayerName(value);
   return name.length > 0 && name.length <= 30 ? name : null;
+}
+
+function groupPlayerNames(values) {
+  const names = new Map();
+  if (Array.isArray(values)) values.forEach(value => {
+    if (typeof value !== 'string') return;
+    const name = formatGroupPlayerName(value);
+    if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  });
+  return Array.from(names.values());
 }
 
 function makeGroupCode() {
@@ -44,7 +58,7 @@ function groupCreator(snapshot, token, playerName) {
   }
   const name = normalizeGroupPlayerName(playerName);
   const creators = snapshot.get('creatorNames');
-  return !!name && Array.isArray(creators) && creators.some(creator => typeof creator === 'string' && creator.toLowerCase() === name.toLowerCase());
+  return !!name && groupPlayerNames(creators).some(creator => creator.toLowerCase() === name.toLowerCase());
 }
 
 app.post('/api/groups', async (req, res) => {
@@ -101,7 +115,10 @@ app.get('/api/groups/:code', async (req, res) => {
     const playerNames = groupSnapshot.get('playerNames');
     const creatorNames = groupSnapshot.get('creatorNames');
     const games = await group.collection('games').orderBy('createdAt', 'desc').get();
-    return res.json({ code, playerNames: Array.isArray(playerNames) ? playerNames : [], creatorNames: Array.isArray(creatorNames) ? creatorNames : [], isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+    return res.json({ code, playerNames: groupPlayerNames(playerNames), creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
+      const game = doc.data();
+      return { id: doc.id, ...game, players: game.players.map(player => ({ ...player, name: formatGroupPlayerName(player.name) })) };
+    }) });
   } catch (error) {
     console.error('Group lookup failed:', error);
     return res.status(500).json({ error: 'Could not load group. Please try again.' });
@@ -120,9 +137,7 @@ app.post('/api/groups/:code/players', async (req, res) => {
       const snapshot = await transaction.get(group);
       if (!snapshot.exists) return null;
       const savedNames = snapshot.get('playerNames');
-      const playerNames = Array.isArray(savedNames)
-        ? savedNames.filter(playerName => typeof playerName === 'string' && playerName.trim()).map(playerName => playerName.trim())
-        : [];
+      const playerNames = groupPlayerNames(savedNames);
       const exists = playerNames.some(playerName => playerName.toLowerCase() === name.toLowerCase());
       if (exists) return { playerNames, added: false };
       const updatedNames = [...playerNames, name];
@@ -151,10 +166,10 @@ app.post('/api/groups/:code/manage-players', async (req, res) => {
       if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
       if (!groupCreator(snapshot, creatorToken, actorName)) return { error: 'Creator access required.', status: 403 };
       const savedNames = snapshot.get('playerNames');
-      const playerNames = Array.isArray(savedNames) ? savedNames : [];
+      const playerNames = groupPlayerNames(savedNames);
       const savedCreators = snapshot.get('creatorNames');
-      const creatorNames = Array.isArray(savedCreators) ? savedCreators : [];
-      const matches = value => typeof value === 'string' && value.trim().toLowerCase() === name.toLowerCase();
+      const creatorNames = groupPlayerNames(savedCreators);
+      const matches = value => value.toLowerCase() === name.toLowerCase();
       const player = playerNames.find(matches);
       if (!player) return { error: 'Player not found in the group.', status: 404 };
       const updatedNames = action === 'remove' ? playerNames.filter(value => !matches(value)) : playerNames;
@@ -182,18 +197,18 @@ async function saveRecordedGame(req, res) {
   }
   const { winner, winType, players } = req.body || {};
   const validPlayers = Array.isArray(players) && players.length >= 2 && players.length <= 10 && players.every(player =>
-    player && typeof player.name === 'string' && player.name.trim().length > 0 && player.name.trim().length <= 30 &&
+    player && normalizeGroupPlayerName(player.name) &&
     typeof player.champion === 'string' && /^[a-z]+$/.test(player.champion) && ['blue', 'orange'].includes(player.team)
   );
   if (!['blue', 'orange'].includes(winner) || !['kills', 'push', 'end-game-push'].includes(winType) || !validPlayers ||
       !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') ||
-      new Set(players.map(player => player.name.trim().toLowerCase())).size !== players.length ||
+      new Set(players.map(player => normalizeGroupPlayerName(player.name).toLowerCase())).size !== players.length ||
       new Set(players.map(player => player.champion)).size !== players.length) {
     return res.status(400).json({ error: 'Enter unique players and champions on both teams, a winner, and a win type.' });
   }
   try {
     const group = db.collection('recordGroups').doc(code);
-    const game = { winner, winType, players: players.map(player => ({ name: player.name.trim(), champion: player.champion, team: player.team })) };
+    const game = { winner, winType, players: players.map(player => ({ name: normalizeGroupPlayerName(player.name), champion: player.champion, team: player.team })) };
     if (req.params.gameId) {
       const doc = group.collection('games').doc(req.params.gameId);
       const saved = await db.runTransaction(async transaction => {

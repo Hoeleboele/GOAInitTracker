@@ -5,12 +5,7 @@ window.GoA = window.GoA || {};
 
 // ── Landing buttons ────────────────────────────────────────────────────────
 GoA.$('btnHost').addEventListener('click', () => {
-  const name = GoA.getPlayerName();
-  if (!name) {
-    GoA.$('nameInput').focus();
-    GoA.$('nameInput').placeholder = 'Enter your name first!';
-    return;
-  }
+  if (!GoA.requirePlayerName()) return;
   if (!GoA.myTeam) { GoA.toast('Select your team (Blue or Orange) first!'); return; }
   if (!GoA.myCharacter) { GoA.toast('Pick a character first!'); return; }
   GoA.setStatus('Creating room…');
@@ -18,12 +13,7 @@ GoA.$('btnHost').addEventListener('click', () => {
 });
 
 GoA.$('btnShowJoin').addEventListener('click', () => {
-  const name = GoA.getPlayerName();
-  if (!name) {
-    GoA.$('nameInput').focus();
-    GoA.$('nameInput').placeholder = 'Enter your name first!';
-    return;
-  }
+  if (!GoA.requirePlayerName()) return;
   if (!GoA.myTeam) { GoA.toast('Select your team (Blue or Orange) first!'); return; }
   if (!GoA.myCharacter) { GoA.toast('Pick a character first!'); return; }
   GoA.$('landingMain').style.display = 'none';
@@ -32,6 +22,8 @@ GoA.$('btnShowJoin').addEventListener('click', () => {
 });
 
 GoA.$('btnPlayOnline').addEventListener('click', () => {
+  if (!GoA.requirePlayerName()) return;
+  GoA.setStatus('');
   GoA.$('landingMode').style.display = 'none';
   GoA.$('landingMain').style.display = 'flex';
 });
@@ -53,6 +45,7 @@ GoA.updateReconnectButton();
   el.value = GoA.loadPlayerName();
   el.addEventListener('input', () => {
     GoA.savePlayerName(el.value);
+    GoA.setStatus('');
   });
 })();
 

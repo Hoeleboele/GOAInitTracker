@@ -3,6 +3,7 @@ window.GoA = window.GoA || {};
 (function () {
   const element = id => document.getElementById(id);
   const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  const normalizeName = value => value.replace(/\s+/g, '').replace(/^./u, first => first.toUpperCase());
   const winLabels = { kills: 'Kills', push: 'Push', 'end-game-push': 'End game push' };
   let group = null;
   let editingGameId = null;
@@ -148,11 +149,8 @@ window.GoA = window.GoA || {};
   }
 
   element('btnRecords').addEventListener('click', () => {
-    if (!GoA.getPlayerName()) {
-      element('nameInput').focus();
-      element('nameInput').placeholder = 'Enter your name first!';
-      return;
-    }
+    if (!GoA.requirePlayerName()) return;
+    GoA.setStatus('');
     element('landing').style.display = 'none';
     element('records').hidden = false;
     selectView('entry');
@@ -163,7 +161,7 @@ window.GoA = window.GoA || {};
     event.preventDefault();
     const form = event.currentTarget;
     const button = form.querySelector('[type=submit]');
-    const name = GoA.getPlayerName();
+    const name = normalizeName(GoA.getPlayerName());
     if (!name) {
       status('Enter your name on the main menu first.', true);
       return;
@@ -197,7 +195,7 @@ window.GoA = window.GoA || {};
   });
   element('joinGroupForm').addEventListener('submit', event => {
     event.preventDefault();
-    const name = GoA.getPlayerName();
+    const name = normalizeName(GoA.getPlayerName());
     if (!name) {
       status('Enter your name on the main menu first.', true);
       return;
@@ -209,7 +207,11 @@ window.GoA = window.GoA || {};
     const form = event.currentTarget;
     const input = element('newGroupPlayerName');
     const button = form.querySelector('[type=submit]');
-    const name = input.value.trim();
+    const name = normalizeName(input.value);
+    if (!name || name.length > 30) {
+      status('Enter a player name up to 30 characters.', true);
+      return;
+    }
     button.disabled = true;
     status('Adding player name...');
     try {
@@ -286,8 +288,8 @@ window.GoA = window.GoA || {};
   element('recordGameForm').addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
-    const players = Array.from(element('recordPlayers').children).map(row => ({ name: row.querySelector('[name=player]').value.trim(), champion: row.querySelector('[name=champion]').value, team: row.querySelector('[name=team]').value }));
-    if (players.length < 2 || !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') || players.some(player => !player.name) || new Set(players.map(player => player.name.toLowerCase())).size !== players.length || new Set(players.map(player => player.champion)).size !== players.length) {
+    const players = Array.from(element('recordPlayers').children).map(row => ({ name: normalizeName(row.querySelector('[name=player]').value), champion: row.querySelector('[name=champion]').value, team: row.querySelector('[name=team]').value }));
+    if (players.length < 2 || !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') || players.some(player => !player.name || player.name.length > 30) || new Set(players.map(player => player.name.toLowerCase())).size !== players.length || new Set(players.map(player => player.champion)).size !== players.length) {
       status('Add unique players and champions on both teams.', true);
       return;
     }

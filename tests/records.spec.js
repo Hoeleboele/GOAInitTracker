@@ -49,17 +49,22 @@ test('group games and player statistics are shared across devices', async ({ bro
   await first.click('#createGroup');
   await expect(first.locator('#recordsCode')).toHaveText('ABCDEFGH');
   await expect(first.locator('#recordsRoster')).toContainText('Host');
-  await first.fill('#newGroupPlayerName', 'Carol');
+  await first.fill('#newGroupPlayerName', ' c arol ');
   await first.click('#addGroupPlayerForm button[type=submit]');
   await expect(first.locator('#recordsRoster')).toContainText('Carol');
   await first.click('#showGameForm');
   await first.selectOption('[name=winner]', 'blue');
   await first.selectOption('[name=winType]', 'end-game-push');
   const rows = first.locator('.records-player-row');
-  await rows.nth(0).locator('[name=player]').fill('Alice');
+  await rows.nth(0).locator('[name=player]').fill(' a lice ');
   await rows.nth(0).locator('[name=champion]').selectOption('arien');
   await rows.nth(1).locator('[name=player]').fill('Bob');
   await rows.nth(1).locator('[name=champion]').selectOption('bain');
+  await rows.nth(1).locator('[name=player]').fill('A l i c e');
+  await first.click('button:has-text("Save game")');
+  await expect(first.locator('#recordsStatus')).toContainText('unique players');
+  expect(games).toHaveLength(0);
+  await rows.nth(1).locator('[name=player]').fill('Bob');
   await first.click('button:has-text("Save game")');
   await expect(first.locator('#recordsHistory')).toContainText('End game push victory');
   expect(games[0].players).toEqual([{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }]);
@@ -135,6 +140,34 @@ test('reports an unavailable records service', async ({ page }) => {
   await expect(page.locator('#createGroup')).toBeEnabled();
 });
 
+test('requires a menu name for records, online play and reconnect, but not offline play', async ({ page }) => {
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', '   ');
+  await page.click('#btnRecords');
+  await expect(page.locator('#records')).toBeHidden();
+  await expect(page.locator('#landingStatus')).toContainText('Enter your name');
+  await page.click('#btnPlayOnline');
+  await expect(page.locator('#landingMain')).toBeHidden();
+  await expect(page.locator('#nameInput')).toBeFocused();
+  await page.evaluate(() => {
+    localStorage.setItem(GoA.RECONNECT_KEY, JSON.stringify({
+      code: 'ABCD', playerId: 'player-id', name: 'Old name', timestamp: Date.now(),
+    }));
+    GoA.updateReconnectButton();
+    GoA.joinGame = () => { window.reconnectAttempted = true; };
+  });
+  await page.click('#btnReconnect');
+  expect(await page.evaluate(() => !!window.reconnectAttempted)).toBe(false);
+  await page.fill('#nameInput', 'Player');
+  await expect(page.locator('#landingStatus')).toHaveText('');
+  await page.click('#btnPlayOnline');
+  await expect(page.locator('#landingMain')).toBeVisible();
+  await page.click('#btnBackToMode');
+  await page.fill('#nameInput', '');
+  await page.click('#btnPlayOffline');
+  await expect(page.locator('#viewOfflineSetup')).toBeVisible();
+});
+
 test('creates a group with a custom code', async ({ page }) => {
   let submittedCode;
   await page.route('**/api/groups', async route => {
@@ -176,8 +209,8 @@ test('remembers the main-menu name and uses it when creating a records group', a
   await expect(page.locator('#nameInput')).toHaveValue('Saved Name');
   await page.click('#btnRecords');
   await page.click('#createGroup');
-  await expect(page.locator('#recordsRoster')).toContainText('Saved Name');
-  expect(submittedName).toBe('Saved Name');
+  await expect(page.locator('#recordsRoster')).toContainText('SavedName');
+  expect(submittedName).toBe('SavedName');
 });
 
 test('creators can delegate access and remove roster players without changing history', async ({ browser }) => {
