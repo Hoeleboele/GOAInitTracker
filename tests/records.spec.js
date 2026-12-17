@@ -4,6 +4,73 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
+test('Elo placements and team ratings replay deterministically after history changes', async ({ page }) => {
+  const players = [
+    { name: 'Alice', champion: 'arien', team: 'blue' },
+    { name: 'Bob', champion: 'bain', team: 'orange' },
+  ];
+  const game = (id, day, winner, lineup = players) => ({
+    id, createdAt: `2026-06-0${day}T12:00:00.000Z`, winner, winType: 'kills', players: lineup,
+  });
+  let games = [game('b', 2, 'blue'), game('a', 1, 'blue')];
+  await page.route('**/api/groups**', route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Alice', 'Bob', 'Carol', 'Dana'], added: false } });
+    if (request.method() === 'PUT' && pathname.includes('/games/')) {
+      const id = pathname.split('/').pop();
+      const { playedOn, ...changes } = request.postDataJSON();
+      const saved = { ...games.find(entry => entry.id === id), ...changes, createdAt: playedOn + 'T12:00:00.000Z' };
+      games = games.map(entry => entry.id === id ? saved : entry);
+      return route.fulfill({ json: saved });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Bob', 'Carol', 'Dana'], games } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#recordsRosterToggle');
+  await expect(page.locator('#recordsRoster li', { hasText: 'Dana' })).toContainText('Placement 0/3');
+  await page.click('#statsTab');
+  const alice = page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' });
+  const bob = page.locator('#recordsStatsList .records-stat', { hasText: 'Bob' });
+  await expect(alice).toContainText('Placement 2/3');
+  await expect(alice).not.toContainText('Elo 1031');
+  await page.click('#dashboardTab');
+  await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Placement 2/3');
+
+  games.unshift(game('c', 3, 'blue'));
+  await page.click('#refreshRecords');
+  await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 1044');
+  await page.click('#statsTab');
+  await expect(bob).toContainText('Elo 956');
+
+  const lineup = [...players, { name: 'Carol', champion: 'cutter', team: 'orange' }];
+  games.unshift(game('d', 3, 'orange', lineup));
+  await page.click('#refreshRecords');
+  await expect(alice).toContainText('Elo 1025');
+  await expect(bob).toContainText('Elo 975');
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
+  await page.selectOption('#playerStatsSort', 'elo');
+  await expect(page.locator('#recordsStatsList .records-stat summary strong')).toHaveText(['Alice', 'Bob', 'Carol']);
+  games.reverse();
+  await page.click('#refreshRecords');
+  await expect(alice).toContainText('Elo 1025');
+
+  await page.click('#historyTab');
+  await page.locator('[data-game-id="a"] [data-edit-game]').click();
+  await page.selectOption('[name=winner]', 'orange');
+  await page.click('button:has-text("Save game")');
+  await page.click('#statsTab');
+  await expect(alice).toContainText('Elo 1000');
+  await expect(bob).toContainText('Elo 1000');
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
+  await page.click('#dashboardTab');
+  await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 1000');
+});
+
 test('group games and player statistics are shared across devices', async ({ browser }) => {
   const games = [];
   const playerNames = [];
@@ -329,6 +396,8 @@ test('downloads a fresh backup and restores it only after confirmation', async (
   await expect(page.locator('#recordsStatus')).toContainText('Backup restored');
   await expect(page.locator('#recordsTotalGames')).toHaveText('1');
   await expect(page.locator('#recordsHistory')).toContainText('Alice');
+  await page.click('#statsTab');
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' })).toContainText('Placement 1/3');
   expect(restores).toBe(1);
 });
 

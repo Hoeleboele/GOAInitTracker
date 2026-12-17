@@ -146,6 +146,7 @@ input  { font-family: inherit; outline: none; }
 .records-dashboard-section { margin: 28px 0; }
 .records-dashboard-section h3 { font-size: 16px; }
 .records-dashboard-hint { color: var(--muted); font-size: 12px; }
+.records-rating { color: var(--muted); font-size: 12px; }
 .records-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .records-form-result { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid; border-radius: 6px; font-weight: 800; }
 .records-form-result.win { color: var(--crystal-lt); border-color: var(--crystal); }

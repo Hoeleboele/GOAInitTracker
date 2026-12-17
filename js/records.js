@@ -139,7 +139,35 @@ window.GoA = window.GoA || {};
   const winCount = count => count + (count === 1 ? ' win' : ' wins');
   const winRate = (wins, games) => Math.round(wins / games * 100) + '%';
 
-  function renderDashboard() {
+  function calculateRatings(games) {
+    const ratings = new Map();
+    const ratingFor = name => {
+      const key = playerKey(name);
+      if (!ratings.has(key)) ratings.set(key, { score: 1000, games: 0 });
+      return ratings.get(key);
+    };
+    const ordered = games.slice().sort((first, second) =>
+      new Date(first.createdAt) - new Date(second.createdAt) ||
+      (first.id < second.id ? -1 : first.id > second.id ? 1 : 0));
+    ordered.forEach(game => {
+      const teams = { blue: [], orange: [] };
+      game.players.forEach(player => teams[player.team].push(ratingFor(player.name)));
+      const average = team => teams[team].reduce((total, rating) => total + rating.score, 0) / teams[team].length;
+      const blueExpected = 1 / (1 + Math.pow(10, (average('orange') - average('blue')) / 400));
+      const amount = Math.max(1, Math.round(32 * (game.winner === 'blue' ? 1 - blueExpected : blueExpected)));
+      ['blue', 'orange'].forEach(team => teams[team].forEach(rating => {
+        rating.score += team === game.winner ? amount : -amount;
+        rating.games++;
+      }));
+    });
+    return ratings;
+  }
+
+  function ratingLabel(rating) {
+    return rating && rating.games >= 3 ? 'Elo ' + rating.score : 'Placement ' + (rating ? rating.games : 0) + '/3';
+  }
+
+  function renderDashboard(ratings) {
     const names = new Map();
     group.games.forEach(game => game.players.forEach(player => {
       const key = playerKey(player.name);
@@ -189,7 +217,9 @@ window.GoA = window.GoA || {};
     const byFrequency = (first, second) => second.games - first.games || first.name.localeCompare(second.name);
     const rivals = Array.from(opponents.values()).sort(byFrequency).slice(0, 3);
     const teammate = Array.from(teammates.values()).sort(byFrequency)[0];
+    const rating = (ratings || calculateRatings(group.games)).get(selectedPlayer);
     content.innerHTML =
+      '<p class="records-rating">Rating: <strong>' + ratingLabel(rating) + '</strong></p>' +
       '<div class="records-summary records-dashboard-summary">' +
       '<div class="records-summary-card"><span>Games played</span><strong>' + games.length + '</strong></div>' +
       '<div class="records-summary-card"><span>Wins</span><strong>' + wins + '</strong></div>' +
@@ -209,6 +239,12 @@ window.GoA = window.GoA || {};
   function compareStandings(first, second, sortBy) {
     const nameOrder = first.name.localeCompare(second.name);
     if (sortBy === 'name') return nameOrder;
+    if (sortBy === 'elo') {
+      const firstPlaced = first.rating.games >= 3;
+      const secondPlaced = second.rating.games >= 3;
+      return Number(secondPlaced) - Number(firstPlaced) ||
+        (firstPlaced ? second.rating.score - first.rating.score : 0) || nameOrder;
+    }
     if (sortBy === 'wins') return second.stats.wins - first.stats.wins || second.stats.games - first.stats.games || nameOrder;
     if (sortBy === 'games') return second.stats.games - first.stats.games || second.stats.wins - first.stats.wins || nameOrder;
     return second.stats.wins / second.stats.games - first.stats.wins / first.stats.games ||
@@ -220,18 +256,19 @@ window.GoA = window.GoA || {};
     element('showGameForm').hidden = !!group.spectator;
     element('addGroupPlayerForm').hidden = !!group.spectator;
     element('importGroupBackupControls').hidden = !!group.spectator;
+    const ratings = calculateRatings(group.games);
     renderHistory();
-    renderDashboard();
+    renderDashboard(ratings);
     const players = new Map();
     const champions = new Map();
     const rosterNames = new Map();
     (Array.isArray(group.playerNames) ? group.playerNames : []).forEach(name => {
       if (typeof name !== 'string' || !name.trim()) return;
-      const key = name.trim().toLowerCase();
+      const key = playerKey(name);
       if (!rosterNames.has(key)) rosterNames.set(key, name.trim());
     });
     group.games.forEach(game => game.players.forEach(player => {
-      const key = player.name.trim().toLowerCase();
+      const key = playerKey(player.name);
       if (!rosterNames.has(key)) rosterNames.set(key, player.name.trim());
       if (!players.has(key)) players.set(key, { name: player.name, games: 0, wins: 0, champions: new Map() });
       const stats = players.get(key);
@@ -267,16 +304,16 @@ window.GoA = window.GoA || {};
     element('recordsRoster').innerHTML = groupRosterNames.length
       ? groupRosterNames.map(name => {
         const granted = (group.creatorNames || []).some(creator => creator.toLowerCase() === name.toLowerCase());
-        return '<li><span>' + escape(name) + '</span>' + (granted ? '<small>Creator access</small>' : '') + (group.isCreator
+        return '<li><span>' + escape(name) + '</span><small>' + ratingLabel(ratings.get(playerKey(name))) + '</small>' + (granted ? '<small>Creator access</small>' : '') + (group.isCreator
           ? (!granted ? '<button type="button" data-action="grant" data-name="' + escape(name) + '" aria-label="Grant creator access to ' + escape(name) + '">Grant access</button>' : '') + '<button type="button" data-action="remove" data-name="' + escape(name) + '" aria-label="Remove ' + escape(name) + ' from group">Remove</button>'
           : '') + '</li>';
       }).join('')
       : '<li class="records-roster-empty">No names added to this group yet.</li>';
     element('recordPlayerNames').innerHTML = sortedRoster.map(name => '<option value="' + escape(name) + '"></option>').join('');
     const percentage = (wins, games) => Math.round(wins / games * 100) + '%';
-    const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player }));
+    const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player, rating: ratings.get(playerKey(player.name)) }));
     playerStandings.sort((first, second) => compareStandings(first, second, element('playerStatsSort').value));
-    element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games</small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>').join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
+    element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games · ' + ratingLabel(player.rating) + '</small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>').join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
     const championStandings = Array.from(champions.entries()).map(([id, stats]) => ({ name: championName(id), id, stats }));
     championStandings.sort((first, second) => compareStandings(first, second, element('championStatsSort').value));
     element('recordsChampionStatsList').innerHTML = championStandings.length ? '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div>' + championStandings.map(champion => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + champion.stats.wins + ' ' + (champion.stats.wins === 1 ? 'win' : 'wins') + ' / ' + champion.stats.games + ' ' + (champion.stats.games === 1 ? 'game' : 'games') + '</small></span><b>' + percentage(champion.stats.wins, champion.stats.games) + '</b></div>').join('') : '<div class="records-empty"><h3>No champion stats yet</h3><p>Record a game to see standings.</p></div>';
