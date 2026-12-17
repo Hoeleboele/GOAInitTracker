@@ -118,7 +118,7 @@ app.get('/api/groups/:code', async (req, res) => {
     const playerNames = groupSnapshot.get('playerNames');
     const creatorNames = groupSnapshot.get('creatorNames');
     const games = await group.collection('games').orderBy('createdAt', 'desc').get();
-    return res.json({ code, playerNames: groupPlayerNames(playerNames), creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
+    return res.json({ code, playerNames: groupPlayerNames(playerNames), dashboardPreferences: groupSnapshot.get('dashboardPreferences') || [], creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
       const game = doc.data();
       return { id: doc.id, ...game, players: game.players.map(player => ({ ...player, name: formatGroupPlayerName(player.name) })) };
     }) });
@@ -152,6 +152,37 @@ app.post('/api/groups/:code/players', async (req, res) => {
   } catch (error) {
     console.error('Group player registration failed:', error);
     return res.status(500).json({ error: 'Could not add player to group. Please try again.' });
+  }
+});
+
+app.put('/api/groups/:code/dashboard-preference', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const { name: rawName, champion } = req.body || {};
+  const name = normalizeGroupPlayerName(rawName);
+  if (!name || typeof champion !== 'string' || (champion !== '' && !/^[a-z]{1,30}$/.test(champion))) {
+    return res.status(400).json({ error: 'Enter a player name and a valid champion preference.' });
+  }
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      const player = groupPlayerNames(snapshot.get('playerNames')).find(value => value.toLowerCase() === name.toLowerCase());
+      if (!player) return { error: 'Join the group before changing your dashboard.', status: 403 };
+      const preferences = (snapshot.get('dashboardPreferences') || []).filter(value =>
+        formatGroupPlayerName(value.name).toLowerCase() !== name.toLowerCase());
+      const preference = { name: player, champion };
+      if (champion) preferences.push(preference);
+      transaction.update(group, { dashboardPreferences: preferences });
+      return { preference };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
+  } catch (error) {
+    console.error('Dashboard preference update failed:', error);
+    return res.status(500).json({ error: 'Could not save dashboard preference. Please try again.' });
   }
 });
 

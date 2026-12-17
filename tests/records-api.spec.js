@@ -94,6 +94,21 @@ test('creator permissions protect roster management and removal preserves games'
     expect(documents.get('ABCDEFGH').creatorTokenHash).not.toBe(token);
     await call('/ABCDEFGH/players', { name: 'Alice' });
     await call('/ABCDEFGH/players', { name: 'Bob' });
+    expect((await call('/ABCDEFGH')).data.dashboardPreferences).toEqual([]);
+    expect((await call('/MISSING2/dashboard-preference', { name: 'Alice', champion: 'arien' }, {}, 'PUT')).status).toBe(404);
+    expect((await call('/ABCDEFGH/dashboard-preference', { name: 'Missing', champion: 'arien' }, {}, 'PUT')).status).toBe(403);
+    for (const champion of [null, 3, '../arien', 'a'.repeat(31)]) {
+      expect((await call('/ABCDEFGH/dashboard-preference', { name: 'Alice', champion }, {}, 'PUT')).status).toBe(400);
+    }
+    const preference = await call('/ABCDEFGH/dashboard-preference', { name: ' a lICE ', champion: 'arien' }, {}, 'PUT');
+    expect(preference.data.preference).toEqual({ name: 'Alice', champion: 'arien' });
+    await call('/ABCDEFGH/dashboard-preference', { name: 'Bob', champion: 'bain' }, {}, 'PUT');
+    await call('/ABCDEFGH/dashboard-preference', { name: 'ALICE', champion: 'brogan' }, {}, 'PUT');
+    expect((await call('/ABCDEFGH')).data.dashboardPreferences).toEqual([
+      { name: 'Bob', champion: 'bain' }, { name: 'Alice', champion: 'brogan' },
+    ]);
+    await call('/ABCDEFGH/dashboard-preference', { name: 'Alice', champion: '' }, {}, 'PUT');
+    expect((await call('/ABCDEFGH')).data.dashboardPreferences).toEqual([{ name: 'Bob', champion: 'bain' }]);
     await call('/ABCDEFGH/games', { winner: 'blue', winType: 'kills', players: [
       { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
     ] });

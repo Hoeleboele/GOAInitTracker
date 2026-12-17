@@ -154,7 +154,7 @@ window.GoA = window.GoA || {};
       game.players.forEach(player => teams[player.team].push(ratingFor(player.name)));
       const average = team => teams[team].reduce((total, rating) => total + rating.score, 0) / teams[team].length;
       const blueExpected = 1 / (1 + Math.pow(10, (average('orange') - average('blue')) / 400));
-      const amount = Math.max(1, Math.round(32 * (game.winner === 'blue' ? 1 - blueExpected : blueExpected)));
+      const amount = Math.max(1, Math.round(86 * (game.winner === 'blue' ? 1 - blueExpected : blueExpected)));
       ['blue', 'orange'].forEach(team => teams[team].forEach(rating => {
         rating.score += team === game.winner ? amount : -amount;
         rating.games++;
@@ -166,6 +166,18 @@ window.GoA = window.GoA || {};
   function ratingLabel(rating) {
     return rating && rating.games >= 3 ? 'Elo ' + rating.score : 'Placement ' + (rating ? rating.games : 0) + '/3';
   }
+
+  function leagueFor(rating) {
+    if (rating.games < 3) return 'unranked';
+    if (rating.score < 900) return 'bronze';
+    if (rating.score < 1000) return 'silver';
+    if (rating.score < 1100) return 'gold';
+    if (rating.score < 1200) return 'emerald';
+    if (rating.score < 1300) return 'diamond';
+    return 'masters';
+  }
+
+  const leagueName = league => league.charAt(0).toUpperCase() + league.slice(1);
 
   function renderDashboard(ratings) {
     const names = new Map();
@@ -218,8 +230,18 @@ window.GoA = window.GoA || {};
     const rivals = Array.from(opponents.values()).sort(byFrequency).slice(0, 3);
     const teammate = Array.from(teammates.values()).sort(byFrequency)[0];
     const rating = (ratings || calculateRatings(group.games)).get(selectedPlayer);
+    const league = leagueFor(rating);
+    const preference = (group.dashboardPreferences || []).find(entry => playerKey(entry.name) === selectedPlayer);
+    const preferredChampion = preference ? preference.champion : '';
+    const featuredChampion = preferredChampion || championList[0][0];
+    const canCustomize = !group.spectator && selectedPlayer === defaultPlayer;
     content.innerHTML =
-      '<p class="records-rating">Rating: <strong>' + ratingLabel(rating) + '</strong></p>' +
+      '<div class="records-dashboard-rating"><img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true"><span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
+      '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
+      '<p class="records-rating">Rating: <strong>Elo ' + rating.score + '</strong>' + (rating.games < 3 ? ' (Placement ' + rating.games + '/3)' : '') + '</p></div>' +
+      '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + escape(championName(featuredChampion)) + '</figcaption></figure></div>' +
+      (canCustomize ? '<div class="records-dashboard-controls"><label>Dashboard champion<select id="dashboardChampion"><option value=""' + (!preferredChampion ? ' selected' : '') + '>Most played (automatic)</option>' +
+        GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '"' + (preferredChampion === champion.id ? ' selected' : '') + '>' + escape(champion.name) + '</option>').join('') + '</select></label></div>' : '') +
       '<div class="records-summary records-dashboard-summary">' +
       '<div class="records-summary-card"><span>Games played</span><strong>' + games.length + '</strong></div>' +
       '<div class="records-summary-card"><span>Wins</span><strong>' + wins + '</strong></div>' +
@@ -313,7 +335,11 @@ window.GoA = window.GoA || {};
     const percentage = (wins, games) => Math.round(wins / games * 100) + '%';
     const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player, rating: ratings.get(playerKey(player.name)) }));
     playerStandings.sort((first, second) => compareStandings(first, second, element('playerStatsSort').value));
-    element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games · ' + ratingLabel(player.rating) + '</small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>').join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
+    element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => {
+      const league = leagueFor(player.rating);
+      const label = league === 'unranked' ? 'Placement ' + player.rating.games + '/3' : leagueName(league);
+      return '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>';
+    }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
     const championStandings = Array.from(champions.entries()).map(([id, stats]) => ({ name: championName(id), id, stats }));
     championStandings.sort((first, second) => compareStandings(first, second, element('championStatsSort').value));
     element('recordsChampionStatsList').innerHTML = championStandings.length ? '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div>' + championStandings.map(champion => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + champion.stats.wins + ' ' + (champion.stats.wins === 1 ? 'win' : 'wins') + ' / ' + champion.stats.games + ' ' + (champion.stats.games === 1 ? 'game' : 'games') + '</small></span><b>' + percentage(champion.stats.wins, champion.stats.games) + '</b></div>').join('') : '<div class="records-empty"><h3>No champion stats yet</h3><p>Record a game to see standings.</p></div>';
@@ -520,6 +546,32 @@ window.GoA = window.GoA || {};
   }
   Object.keys(recordTabs).forEach(tab => element(tab + 'Tab').addEventListener('click', () => showRecordTab(tab)));
   element('dashboardPlayer').addEventListener('change', event => { dashboardPlayer = event.target.value; renderDashboard(); });
+  element('recordsDashboardContent').addEventListener('change', async event => {
+    if (event.target.id !== 'dashboardChampion') return;
+    const name = GoA.getPlayerName();
+    if (!group || group.spectator || element('dashboardPlayer').value !== playerKey(name)) {
+      status('You can only customize your own dashboard.', true);
+      return;
+    }
+    const code = group.code;
+    const select = event.target;
+    select.disabled = true;
+    status('Saving dashboard preference...');
+    try {
+      const result = await request('/api/groups/' + encodeURIComponent(code) + '/dashboard-preference', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, champion: select.value }),
+      });
+      if (group && group.code === code) {
+        group.dashboardPreferences = (group.dashboardPreferences || []).filter(entry => playerKey(entry.name) !== playerKey(name));
+        if (result.preference.champion) group.dashboardPreferences.push(result.preference);
+        renderDashboard();
+        status('Dashboard preference saved.');
+      }
+    } catch (error) {
+      if (group && group.code === code) { renderDashboard(); status(error.message, true); }
+    }
+  });
   element('recordsDashboardContent').addEventListener('click', event => {
     const button = event.target.closest('[data-dashboard-game]');
     if (!button) return;
