@@ -239,18 +239,20 @@
       <section id="recordsEntry" class="records-entry">
         <div class="records-intro"><span class="records-kicker">THE GROUP LEDGER</span><h2>Every battle has a story.</h2><p>Keep your group's games and champion records together.</p></div>
         <div class="records-entry-actions">
-          <form id="createGroupForm" class="records-create">
-            <label for="createGroupCodeInput">Custom group code (optional)</label>
-            <input id="createGroupCodeInput" name="code" type="text" maxlength="8" pattern="[A-Z2-9]{8}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Leave blank for a random code" aria-describedby="createGroupCodeHint" />
-            <small id="createGroupCodeHint">Use 8 letters or numbers; 0 and 1 are excluded.</small>
-            <button class="btn btn-primary" id="createGroup" type="submit">Create a group</button>
-          </form>
-          <div class="records-divider">OR JOIN A GROUP</div>
           <form id="joinGroupForm" class="records-join">
             <label for="groupCodeInput">Group code</label>
             <input id="groupCodeInput" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter 8-character code" required />
             <button class="btn btn-secondary" type="submit">Open group</button>
           </form>
+          <details class="records-create-option">
+            <summary id="toggleCreateGroup">Create a group</summary>
+            <form id="createGroupForm" class="records-create">
+              <label for="createGroupCodeInput">Custom group code (optional)</label>
+              <input id="createGroupCodeInput" name="code" type="text" maxlength="8" pattern="[A-Z2-9]{8}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Leave blank for a random code" aria-describedby="createGroupCodeHint" />
+              <small id="createGroupCodeHint">Use 8 letters or numbers; 0 and 1 are excluded.</small>
+              <button class="btn btn-primary" id="createGroup" type="submit">Create a group</button>
+            </form>
+          </details>
         </div>
       </section>
       <section id="recordsGroup" hidden>

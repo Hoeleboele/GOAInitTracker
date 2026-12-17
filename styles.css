@@ -95,7 +95,9 @@ input  { font-family: inherit; outline: none; }
 .records-intro p, .records-empty p { color: var(--muted); }
 .records-entry-actions, .records-create, .records-join { display: grid; gap: 12px; }
 .records-entry-actions { padding-top: 40px; }
-.records-divider { color: var(--muted); font-size: 11px; font-weight: 700; text-align: center; padding: 12px 0; }
+.records-create-option { border-top: 1px solid var(--line-warm); }
+.records-create-option summary { cursor: pointer; color: var(--text); font-size: 14px; font-weight: 700; padding: 16px 0; }
+.records-create-option summary:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-create label, .records-join label, .records-player-row label, .records-result-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-create small { color: var(--muted); font-size: 11px; font-weight: 400; }
 .records-create input, .records-join input, .records-add-player input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }

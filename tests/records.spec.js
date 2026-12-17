@@ -46,6 +46,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await first.goto(url);
   await first.fill('#nameInput', 'Host');
   await first.click('#btnRecords');
+  await first.click('#toggleCreateGroup');
   await first.click('#createGroup');
   await expect(first.locator('#recordsCode')).toHaveText('ABCDEFGH');
   await expect(first.locator('#recordsRoster')).toContainText('Host');
@@ -72,6 +73,10 @@ test('group games and player statistics are shared across devices', async ({ bro
   await second.goto(url);
   await second.fill('#nameInput', 'Diane');
   await second.click('#btnRecords');
+  await expect(second.locator('#createGroupForm')).toBeHidden();
+  const mobileJoin = await second.locator('#joinGroupForm').boundingBox();
+  const mobileCreate = await second.locator('#toggleCreateGroup').boundingBox();
+  expect(mobileJoin.y + mobileJoin.height).toBeLessThanOrEqual(mobileCreate.y);
   await second.fill('#groupCodeInput', 'abcdefgh');
   await second.click('button:has-text("Open group")');
   await expect(second.locator('#recordsHistory')).toContainText('Alice');
@@ -135,6 +140,7 @@ test('reports an unavailable records service', async ({ page }) => {
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.fill('#nameInput', 'Host');
   await page.click('#btnRecords');
+  await page.click('#toggleCreateGroup');
   await page.click('#createGroup');
   await expect(page.locator('#recordsStatus')).toContainText('unavailable');
   await expect(page.locator('#createGroup')).toBeEnabled();
@@ -177,6 +183,13 @@ test('creates a group with a custom code', async ({ page }) => {
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.fill('#nameInput', 'Host');
   await page.click('#btnRecords');
+  await expect(page.locator('#createGroupForm')).toBeHidden();
+  const joinBox = await page.locator('#joinGroupForm').boundingBox();
+  const createBox = await page.locator('#toggleCreateGroup').boundingBox();
+  expect(joinBox.y + joinBox.height).toBeLessThanOrEqual(createBox.y);
+  await page.locator('#toggleCreateGroup').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#createGroupForm')).toBeVisible();
   await page.fill('#createGroupCodeInput', 'iogames2');
   await page.click('#createGroup');
   await expect(page.locator('#recordsCode')).toHaveText('IOGAMES2');
@@ -191,6 +204,7 @@ test('shows when a custom group code is already in use', async ({ page }) => {
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.fill('#nameInput', 'Host');
   await page.click('#btnRecords');
+  await page.click('#toggleCreateGroup');
   await page.fill('#createGroupCodeInput', 'mystery2');
   await page.click('#createGroup');
   await expect(page.locator('#recordsStatus')).toContainText('already in use');
@@ -208,6 +222,7 @@ test('remembers the main-menu name and uses it when creating a records group', a
   await page.reload();
   await expect(page.locator('#nameInput')).toHaveValue('Saved Name');
   await page.click('#btnRecords');
+  await page.click('#toggleCreateGroup');
   await page.click('#createGroup');
   await expect(page.locator('#recordsRoster')).toContainText('SavedName');
   expect(submittedName).toBe('SavedName');
@@ -260,6 +275,7 @@ test('creators can delegate access and remove roster players without changing hi
     await host.goto(url);
     await host.fill('#nameInput', 'Host');
     await host.click('#btnRecords');
+    await host.click('#toggleCreateGroup');
     await host.click('#createGroup');
     await host.fill('#newGroupPlayerName', 'Alice');
     await host.click('#addGroupPlayerForm button[type=submit]');
