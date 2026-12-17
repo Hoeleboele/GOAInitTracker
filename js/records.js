@@ -27,6 +27,13 @@ window.GoA = window.GoA || {};
   }
 
   function selectView(view) {
+    if (view === 'entry') {
+      const hasName = !!normalizeName(GoA.getPlayerName());
+      element('joinGroup').textContent = hasName ? 'Open group' : 'View as spectator';
+      element('spectateGroup').hidden = !hasName;
+      element('createGroupOption').hidden = !hasName;
+      element('recordsNameHint').hidden = hasName;
+    }
     element('recordsEntry').hidden = view !== 'entry';
     element('recordsGroup').hidden = view !== 'group';
     element('gameFormSection').hidden = view !== 'form';
@@ -356,12 +363,8 @@ window.GoA = window.GoA || {};
   });
   element('joinGroupForm').addEventListener('submit', async event => {
     event.preventDefault();
-    const spectator = event.submitter === element('spectateGroup');
     const name = normalizeName(GoA.getPlayerName());
-    if (!spectator && !name) {
-      status('Enter your name on the main menu first.', true);
-      return;
-    }
+    const spectator = !name || event.submitter === element('spectateGroup');
     const buttons = Array.from(event.currentTarget.querySelectorAll('button[type=submit]'));
     buttons.forEach(button => { button.disabled = true; });
     await openGroup(element('groupCodeInput').value.trim(), spectator ? '' : name, spectator);

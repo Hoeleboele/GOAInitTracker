@@ -242,11 +242,12 @@
           <form id="joinGroupForm" class="records-join">
             <label for="groupCodeInput">Group code</label>
             <input id="groupCodeInput" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter 8-character code" required />
-            <button class="btn btn-secondary" type="submit">Open group</button>
+            <button class="btn btn-secondary" id="joinGroup" type="submit">Open group</button>
             <button class="btn btn-ghost" id="spectateGroup" type="submit">View as spectator</button>
             <small>Spectator mode hides editing controls; anyone with the code can join as a player.</small>
+            <small id="recordsNameHint" hidden>Enter a name on the main menu to join as a player or create a group.</small>
           </form>
-          <details class="records-create-option">
+          <details class="records-create-option" id="createGroupOption">
             <summary id="toggleCreateGroup">Create a group</summary>
             <form id="createGroupForm" class="records-create">
               <label for="createGroupCodeInput">Custom group code (optional)</label>
@@ -263,29 +264,31 @@
           <div class="records-header-actions"><button class="btn btn-sm btn-ghost" id="copyGroupCode" type="button">Copy code</button><button class="btn btn-sm btn-ghost" id="changeGroup" type="button">Change group</button><button class="btn btn-primary" id="showGameForm" type="button">+ Record game</button></div>
         </div>
         <p id="recordsSpectatorNotice" class="records-spectator-notice" hidden>Spectator mode — viewing only. Anyone with the group code can join as a player.</p>
-        <details class="records-backup">
-          <summary>Backup and restore</summary>
-          <p>Download the current games and player names as a JSON file (up to 1,000 games).</p>
-          <button type="button" class="btn btn-sm btn-secondary" id="exportGroupBackup">Download backup</button>
-          <div id="importGroupBackupControls">
-            <p>Restoring replaces this group's games and player names. Group code and creator access stay unchanged.</p>
-            <label for="importGroupBackup">Backup file</label>
-            <input id="importGroupBackup" type="file" accept=".json,application/json" />
-            <button type="button" class="btn btn-sm btn-secondary" id="restoreGroupBackup">Restore backup</button>
-          </div>
-        </details>
-        <details class="records-roster">
-          <summary id="recordsRosterToggle">Group players</summary>
-          <div class="records-roster-content">
-            <p>Names available when recording a game.</p>
-            <ul id="recordsRoster" class="records-roster-list"></ul>
-            <form id="addGroupPlayerForm" class="records-add-player">
-              <label for="newGroupPlayerName">Add a player name</label>
-              <input id="newGroupPlayerName" type="text" maxlength="30" placeholder="Enter a name" required />
-              <button class="btn btn-secondary" type="submit">Add name</button>
-            </form>
-          </div>
-        </details>
+        <div class="records-tools">
+          <details class="records-backup">
+            <summary>Backup and restore</summary>
+            <p>Download the current games and player names as a JSON file (up to 1,000 games).</p>
+            <button type="button" class="btn btn-sm btn-secondary" id="exportGroupBackup">Download backup</button>
+            <div id="importGroupBackupControls">
+              <p>Restoring replaces this group's games and player names. Group code and creator access stay unchanged.</p>
+              <label for="importGroupBackup">Backup file</label>
+              <input id="importGroupBackup" type="file" accept=".json,application/json" />
+              <button type="button" class="btn btn-sm btn-secondary" id="restoreGroupBackup">Restore backup</button>
+            </div>
+          </details>
+          <details class="records-roster">
+            <summary id="recordsRosterToggle">Group players</summary>
+            <div class="records-roster-content">
+              <p>Names available when recording a game.</p>
+              <ul id="recordsRoster" class="records-roster-list"></ul>
+              <form id="addGroupPlayerForm" class="records-add-player">
+                <label for="newGroupPlayerName">Add a player name</label>
+                <input id="newGroupPlayerName" type="text" maxlength="30" placeholder="Enter a name" required />
+                <button class="btn btn-secondary" type="submit">Add name</button>
+              </form>
+            </div>
+          </details>
+        </div>
         <div class="records-summary" aria-label="Group summary">
           <div class="records-summary-card"><span>Total games</span><strong id="recordsTotalGames">0</strong></div>
           <div class="records-summary-card records-summary-blue"><span>Blue win rate</span><strong id="recordsBlueRate">—</strong><small id="recordsBlueWins">0 wins</small></div>
@@ -358,6 +361,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=51da650137dd"></script>
+  <script src="js/records.js?v=eba2cb2d5944"></script>
 </body>
 </html>

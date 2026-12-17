@@ -420,6 +420,38 @@ test('match dates can be changed and history shows the weekday', async ({ page }
   expect(game.createdAt).toBe('2026-07-03T12:00:00.000Z');
 });
 
+test('group controls stay compact and usable on desktop and mobile', async ({ page }) => {
+  await page.route('**/api/groups**', route => {
+    if (new URL(route.request().url()).pathname.endsWith('/players')) {
+      return route.fulfill({ json: { playerNames: ['Host'], added: true } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Host'], games: [] } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const tools = await page.locator('.records-tools').boundingBox();
+    const backup = await page.locator('.records-backup summary').boundingBox();
+    const roster = await page.locator('#recordsRosterToggle').boundingBox();
+    expect(tools.height).toBeLessThanOrEqual(48);
+    expect(backup.y).toBe(roster.y);
+    expect(backup.height).toBeGreaterThanOrEqual(44);
+    expect(roster.height).toBeGreaterThanOrEqual(44);
+    await page.locator('.records-backup summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#exportGroupBackup')).toBeVisible();
+    await page.locator('#recordsRosterToggle').click();
+    await expect(page.locator('#addGroupPlayerForm')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.locator('.records-backup summary').click();
+    await page.locator('#recordsRosterToggle').click();
+  }
+});
+
 test('record tabs respond to mobile WebKit touch', async () => {
   const browser = await webkit.launch();
   const context = await browser.newContext({ ...devices['iPhone 13'] });
@@ -513,14 +545,15 @@ test('reports an unavailable records service', async ({ page }) => {
   await expect(page.locator('#createGroup')).toBeEnabled();
 });
 
-test('requires a menu name for joining records, online play and reconnect, but not offline play', async ({ page }) => {
+test('requires a menu name for player records, online play and reconnect, but not offline play', async ({ page }) => {
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.fill('#nameInput', '   ');
   await page.click('#btnRecords');
   await expect(page.locator('#recordsEntry')).toBeVisible();
-  await page.fill('#groupCodeInput', 'ABCDEFGH');
-  await page.click('#joinGroupForm button[type=submit]:first-of-type');
-  await expect(page.locator('#recordsStatus')).toContainText('Enter your name');
+  await expect(page.locator('#joinGroup')).toHaveText('View as spectator');
+  await expect(page.locator('#spectateGroup')).toBeHidden();
+  await expect(page.locator('#createGroupOption')).toBeHidden();
+  await expect(page.locator('#recordsNameHint')).toBeVisible();
   await page.click('#recordsHome');
   await page.click('#btnPlayOnline');
   await expect(page.locator('#landingMain')).toBeHidden();
@@ -563,8 +596,10 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await page.evaluate(() => localStorage.setItem('goa_record_creator_ABCDEFGH', 'stored-token'));
   await page.fill('#nameInput', '');
   await page.click('#btnRecords');
+  await expect(page.locator('#joinGroup')).toHaveText('View as spectator');
+  await expect(page.locator('#createGroupOption')).toBeHidden();
   await page.fill('#groupCodeInput', 'ABCDEFGH');
-  await page.click('#spectateGroup');
+  await page.locator('#groupCodeInput').press('Enter');
   await expect(page.locator('#recordsSpectatorNotice')).toBeVisible();
   await expect(page.locator('#recordsHistory')).toContainText('Alice');
   await expect(page.locator('#showGameForm')).toBeHidden();
@@ -580,6 +615,7 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await page.selectOption('#dashboardPlayer', 'alice');
   await expect(page.locator('#recordsDashboard')).toContainText('1 win');
   await page.click('#refreshRecords');
+  await expect(page.locator('#recordsStatus')).toHaveText('');
   await expect(page.locator('#recordsSpectatorNotice')).toBeVisible();
   await expect(page.locator('#showGameForm')).toBeHidden();
   await page.evaluate(() => {
@@ -595,6 +631,10 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await page.click('#recordsHome');
   await page.fill('#nameInput', 'Host');
   await page.click('#btnRecords');
+  await expect(page.locator('#joinGroup')).toHaveText('Open group');
+  await expect(page.locator('#spectateGroup')).toBeVisible();
+  await expect(page.locator('#createGroupOption')).toBeVisible();
+  await expect(page.locator('#recordsNameHint')).toBeHidden();
   await page.click('#spectateGroup');
   await expect(page.locator('#recordsSpectatorNotice')).toBeVisible();
   expect(requests.at(-1).token).toBeUndefined();
@@ -606,6 +646,11 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await expect(page.locator('#addGroupPlayerForm')).toBeVisible();
   await expect(page.locator('[data-edit-game]')).toHaveCount(1);
   expect(requests.some(request => request.method === 'POST' && request.url.endsWith('/players'))).toBe(true);
+  await page.click('#recordsHome');
+  await page.fill('#nameInput', '  ');
+  await page.click('#btnRecords');
+  await expect(page.locator('#joinGroup')).toHaveText('View as spectator');
+  await expect(page.locator('#createGroupOption')).toBeHidden();
 });
 
 test('creates a group with a custom code', async ({ page }) => {
