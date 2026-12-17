@@ -272,15 +272,36 @@
             </form>
           </div>
         </details>
+        <div class="records-summary" aria-label="Group summary">
+          <div class="records-summary-card"><span>Total games</span><strong id="recordsTotalGames">0</strong></div>
+          <div class="records-summary-card records-summary-blue"><span>Blue win rate</span><strong id="recordsBlueRate">—</strong><small id="recordsBlueWins">0 wins</small></div>
+          <div class="records-summary-card records-summary-orange"><span>Orange win rate</span><strong id="recordsOrangeRate">—</strong><small id="recordsOrangeWins">0 wins</small></div>
+          <div class="records-summary-card"><span>Most-played champion</span><strong id="recordsMostPlayedChampion">No games yet</strong><small id="recordsMostPlayedCount"></small></div>
+        </div>
         <div class="records-tabs" role="tablist" aria-label="Group records">
           <button type="button" id="historyTab" role="tab" aria-selected="true">Match history</button>
           <button type="button" id="statsTab" role="tab" aria-selected="false">Player stats</button>
           <button type="button" id="championsTab" role="tab" aria-selected="false">Champion stats</button>
           <button type="button" id="refreshRecords" class="records-refresh">Refresh</button>
         </div>
-        <div id="recordsHistory"></div>
-        <div id="recordsStats" hidden></div>
-        <div id="recordsChampionStats" hidden></div>
+        <div id="recordsHistory">
+          <div class="records-history-filters">
+            <label>Player<input id="historyPlayerFilter" type="search" placeholder="Search player" /></label>
+            <label>Champion<select id="historyChampionFilter"><option value="">All champions</option></select></label>
+            <label>Victory type<select id="historyWinTypeFilter"><option value="">All victory types</option><option value="kills">Kills</option><option value="push">Push</option><option value="end-game-push">End game push</option></select></label>
+            <label>Winning team<select id="historyWinnerFilter"><option value="">All teams</option><option value="blue">Blue</option><option value="orange">Orange</option></select></label>
+            <button type="button" id="clearHistoryFilters" class="btn btn-sm btn-ghost" disabled>Clear filters</button>
+          </div>
+          <div id="recordsHistoryResults"></div>
+        </div>
+        <div id="recordsStats" hidden>
+          <div class="records-standings-controls"><label>Sort players<select id="playerStatsSort"><option value="winRate">Win rate</option><option value="wins">Most wins</option><option value="games">Most games</option><option value="name">Name</option></select></label></div>
+          <div id="recordsStatsList"></div>
+        </div>
+        <div id="recordsChampionStats" hidden>
+          <div class="records-standings-controls"><label>Sort champions<select id="championStatsSort"><option value="winRate">Win rate</option><option value="wins">Most wins</option><option value="games">Most games</option><option value="name">Name</option></select></label></div>
+          <div id="recordsChampionStatsList"></div>
+        </div>
       </section>
       <section id="gameFormSection" hidden>
         <div class="records-section-head"><div><span class="records-kicker" id="gameFormKicker">NEW MATCH</span><h2 id="gameFormTitle">Record a game</h2></div><button class="btn btn-sm btn-ghost" id="cancelGame" type="button">Cancel</button></div>
@@ -288,8 +309,9 @@
           <div class="records-result-fields">
             <label>Winning team<select name="winner" required><option value="">Select team</option><option value="blue">Blue</option><option value="orange">Orange</option></select></label>
             <label>Victory type<select name="winType" required><option value="">Select victory</option><option value="kills">Kills</option><option value="push">Push</option><option value="end-game-push">End game push</option></select></label>
+            <label>Match date<input id="recordGameDate" name="playedOn" type="date" required /></label>
           </div>
-          <div class="records-section-head records-players-head"><div><h3>Players &amp; champions</h3></div><button class="btn btn-sm btn-secondary" id="addRecordPlayer" type="button">+ Add player</button></div>
+          <div class="records-section-head records-players-head"><div><h3>Players &amp; champions</h3></div><div class="records-player-actions"><button class="btn btn-sm btn-ghost" id="copyLastLineup" type="button" hidden>Copy last lineup</button><button class="btn btn-sm btn-secondary" id="addRecordPlayer" type="button">+ Add one to each team</button></div></div>
           <datalist id="recordPlayerNames"></datalist>
           <div id="recordPlayers"></div>
           <button class="btn btn-primary records-save" type="submit">Save game</button>
@@ -317,6 +339,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=fa7160183296"></script>
+  <script src="js/records.js?v=424510f90a62"></script>
 </body>
 </html>

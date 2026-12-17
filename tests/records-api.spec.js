@@ -97,7 +97,12 @@ test('creator permissions protect roster management and removal preserves games'
     expect(edited.status).toBe(200);
     expect(edited.data.createdAt).toBe(original.createdAt);
     expect(edited.data.players[0].name).toBe('Alice');
+    const datedEdit = await call('/ABCDEFGH/games/0', { ...changed, playedOn: '2026-06-29' }, {}, 'PUT');
+    expect(datedEdit.status).toBe(200);
+    expect(datedEdit.data.createdAt).toBe('2026-06-29T12:00:00.000Z');
+    expect((await call('/ABCDEFGH/games/0', { ...changed, playedOn: '2026-02-30' }, {}, 'PUT')).status).toBe(400);
     expect((await call('/ABCDEFGH')).data.games[0].winner).toBe('orange');
+    expect((await call('/ABCDEFGH')).data.games[0].createdAt).toBe('2026-06-29T12:00:00.000Z');
     expect((await call('/ABCDEFGH/manage-players', { action: 'remove', name: 'Alice', actorName: 'Host' })).status).toBe(403);
     expect((await call('/ABCDEFGH/manage-players', { action: 'grant', name: 'Alice', creatorToken: 'invalid' })).status).toBe(403);
     expect((await call('/ABCDEFGH/manage-players', { action: 'grant', name: 'Missing', creatorToken: token })).status).toBe(404);
