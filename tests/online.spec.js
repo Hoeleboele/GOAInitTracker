@@ -53,8 +53,8 @@ test.describe('2-player online session', () => {
     await host.evaluate(() => { GoA.myCharacter = 'hanu'; });
 
     // Create room as host
-    await host.click('#btnPlayOnline');
     await host.fill('#nameInput', 'Host');
+    await host.click('#btnPlayOnline');
     await host.click('#btnTeamBlue');
     await host.click('#btnHost');
     await host.waitForSelector('#lobbyCode');
@@ -70,8 +70,8 @@ test.describe('2-player online session', () => {
     await player.evaluate(() => { GoA.myCharacter = 'tali'; });
 
     // Player joins room
-    await player.click('#btnPlayOnline');
     await player.fill('#nameInput', 'Player');
+    await player.click('#btnPlayOnline');
     await player.click('#btnTeamOrange');
     await player.click('#btnShowJoin');
     await player.fill('#codeInput', code);
@@ -82,6 +82,16 @@ test.describe('2-player online session', () => {
       const el = document.getElementById('lobbyPlayers');
       return el && el.textContent && el.textContent.indexOf(name) !== -1;
     }, 'Player', { timeout: 5000 });
+
+    await player.evaluate(() => {
+      GoA.$('nameInput').value = 'Renamed Player';
+      GoA.savePlayerName('Renamed Player');
+      GoA.socket.disconnect();
+      GoA.doReconnect();
+    });
+    await host.waitForFunction(() =>
+      Object.values(GoA.state.players || {}).some(player => player.name === 'Renamed Player'),
+    null, { timeout: 5000 });
 
     // Start the game as host
     await host.click('#btnStartGame');
@@ -124,4 +134,5 @@ test.describe('2-player online session', () => {
 
     //await browser.close();
   });
+
 });

@@ -30,15 +30,37 @@ window.GoA = window.GoA || {};
     status('');
   }
 
-  async function openGroup(code) {
+  function creatorToken(code) {
+    if (group && group.code === code && group.creatorToken) return group.creatorToken;
+    return localStorage.getItem('goa_record_creator_' + code) || '';
+  }
+
+  async function openGroup(code, playerName) {
     status('Loading group...');
     try {
-      group = await request('/api/groups/' + encodeURIComponent(code.toUpperCase()));
+      code = code.toUpperCase();
+      let token = '';
+      let storageError = false;
+      try { token = creatorToken(code); }
+      catch (error) { storageError = true; }
+      const loaded = await request('/api/groups/' + encodeURIComponent(code) + '?name=' + encodeURIComponent(GoA.getPlayerName()), {
+        headers: token ? { 'X-Creator-Token': token } : {},
+      });
+      if (playerName) {
+        const roster = await request('/api/groups/' + encodeURIComponent(loaded.code) + '/players', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: playerName }),
+        });
+        loaded.playerNames = roster.playerNames;
+      }
+      group = { ...loaded, playerNames: loaded.playerNames || [], creatorToken: token };
       try { localStorage.setItem('goa_record_group', group.code); } catch (error) {}
       element('recordsCode').textContent = group.code;
       element('groupCodeInput').value = group.code;
       renderGroup();
       selectView('group');
+      if (storageError) status('Creator access could not be read from this browser.', true);
     } catch (error) { status(error.message, true); }
   }
 
@@ -59,8 +81,15 @@ window.GoA = window.GoA || {};
     }
 
     const players = new Map();
+    const rosterNames = new Map();
+    (Array.isArray(group.playerNames) ? group.playerNames : []).forEach(name => {
+      if (typeof name !== 'string' || !name.trim()) return;
+      const key = name.trim().toLowerCase();
+      if (!rosterNames.has(key)) rosterNames.set(key, name.trim());
+    });
     group.games.forEach(game => game.players.forEach(player => {
       const key = player.name.trim().toLowerCase();
+      if (!rosterNames.has(key)) rosterNames.set(key, player.name.trim());
       if (!players.has(key)) players.set(key, { name: player.name, games: 0, wins: 0, champions: new Map() });
       const stats = players.get(key);
       const won = player.team === game.winner;
@@ -71,7 +100,19 @@ window.GoA = window.GoA || {};
       champion.games++;
       if (won) champion.wins++;
     }));
-    element('recordPlayerNames').innerHTML = Array.from(players.values()).sort((first, second) => first.name.localeCompare(second.name)).map(player => '<option value="' + escape(player.name) + '"></option>').join('');
+    const sortedRoster = Array.from(rosterNames.values()).sort((first, second) => first.localeCompare(second));
+    const groupRosterNames = Array.from(new Map((Array.isArray(group.playerNames) ? group.playerNames : [])
+      .filter(name => typeof name === 'string' && name.trim())
+      .map(name => [name.trim().toLowerCase(), name.trim()])).values()).sort((first, second) => first.localeCompare(second));
+    element('recordsRoster').innerHTML = groupRosterNames.length
+      ? groupRosterNames.map(name => {
+        const granted = (group.creatorNames || []).some(creator => creator.toLowerCase() === name.toLowerCase());
+        return '<li><span>' + escape(name) + '</span>' + (granted ? '<small>Creator access</small>' : '') + (group.isCreator
+          ? (!granted ? '<button type="button" data-action="grant" data-name="' + escape(name) + '" aria-label="Grant creator access to ' + escape(name) + '">Grant access</button>' : '') + '<button type="button" data-action="remove" data-name="' + escape(name) + '" aria-label="Remove ' + escape(name) + ' from group">Remove</button>'
+          : '') + '</li>';
+      }).join('')
+      : '<li class="records-roster-empty">No names added to this group yet.</li>';
+    element('recordPlayerNames').innerHTML = sortedRoster.map(name => '<option value="' + escape(name) + '"></option>').join('');
     const percentage = (wins, games) => Math.round(wins / games * 100) + '%';
     element('recordsStats').innerHTML = players.size ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + Array.from(players.values()).sort((first, second) => second.wins / second.games - first.wins / first.games || first.name.localeCompare(second.name)).map(player => '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games</small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>').join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
   }
@@ -89,6 +130,11 @@ window.GoA = window.GoA || {};
   }
 
   element('btnRecords').addEventListener('click', () => {
+    if (!GoA.getPlayerName()) {
+      element('nameInput').focus();
+      element('nameInput').placeholder = 'Enter your name first!';
+      return;
+    }
     element('landing').style.display = 'none';
     element('records').hidden = false;
     selectView('entry');
@@ -99,6 +145,11 @@ window.GoA = window.GoA || {};
     event.preventDefault();
     const form = event.currentTarget;
     const button = form.querySelector('[type=submit]');
+    const name = GoA.getPlayerName();
+    if (!name) {
+      status('Enter your name on the main menu first.', true);
+      return;
+    }
     button.disabled = true;
     status('Creating group...');
     try {
@@ -106,21 +157,79 @@ window.GoA = window.GoA || {};
       const created = await request('/api/groups', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(code ? { code } : {}),
+        body: JSON.stringify({ ...(code ? { code } : {}), name }),
       });
-      group = { code: created.code, games: [] };
+      group = { code: created.code, games: [], playerNames: created.playerNames || [name], creatorNames: [], isCreator: !!created.creatorToken, creatorToken: created.creatorToken || '' };
+      let tokenSaved = true;
+      if (group.creatorToken) {
+        try { localStorage.setItem('goa_record_creator_' + group.code, group.creatorToken); }
+        catch (error) { tokenSaved = false; }
+      }
       try { localStorage.setItem('goa_record_group', group.code); } catch (error) {}
       element('recordsCode').textContent = group.code;
       element('groupCodeInput').value = group.code;
       renderGroup();
       selectView('group');
+      if (!tokenSaved) status('Creator access could not be saved on this browser. Grant another player access before leaving.', true);
     } catch (error) { status(error.message, true); }
     button.disabled = false;
   });
   element('createGroupCodeInput').addEventListener('input', event => {
     event.currentTarget.value = event.currentTarget.value.toUpperCase();
   });
-  element('joinGroupForm').addEventListener('submit', event => { event.preventDefault(); openGroup(element('groupCodeInput').value.trim()); });
+  element('joinGroupForm').addEventListener('submit', event => {
+    event.preventDefault();
+    const name = GoA.getPlayerName();
+    if (!name) {
+      status('Enter your name on the main menu first.', true);
+      return;
+    }
+    openGroup(element('groupCodeInput').value.trim(), name);
+  });
+  element('addGroupPlayerForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = element('newGroupPlayerName');
+    const button = form.querySelector('[type=submit]');
+    const name = input.value.trim();
+    button.disabled = true;
+    status('Adding player name...');
+    try {
+      const result = await request('/api/groups/' + encodeURIComponent(group.code) + '/players', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      group.playerNames = result.playerNames;
+      input.value = '';
+      renderGroup();
+      status(result.added ? 'Player name added to the group.' : 'That name is already in the group.');
+    } catch (error) { status(error.message, true); }
+    button.disabled = false;
+  });
+  element('recordsRoster').addEventListener('click', async event => {
+    const button = event.target.closest('button[data-action]');
+    if (!button || !group || !group.isCreator) return;
+    const { action, name } = button.dataset;
+    const message = action === 'grant'
+      ? 'Grant creator access to ' + name + '? Anyone using this name and the group code can manage players.'
+      : 'Remove ' + name + ' from the group? Existing games and statistics will be kept.';
+    if (!window.confirm(message)) return;
+    button.disabled = true;
+    status(action === 'grant' ? 'Granting creator access...' : 'Removing player...');
+    try {
+      const result = await request('/api/groups/' + encodeURIComponent(group.code) + '/manage-players', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, name, creatorToken: group.creatorToken, actorName: GoA.getPlayerName() }),
+      });
+      group.playerNames = result.playerNames;
+      group.creatorNames = result.creatorNames;
+      group.isCreator = result.isCreator;
+      renderGroup();
+      status(action === 'grant' ? 'Creator access granted.' : 'Player removed from the group.');
+    } catch (error) { status(error.message, true); button.disabled = false; }
+  });
   element('changeGroup').addEventListener('click', () => selectView('entry'));
   element('refreshRecords').addEventListener('click', () => openGroup(group.code));
   element('copyGroupCode').addEventListener('click', async () => {

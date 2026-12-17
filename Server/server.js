@@ -25,38 +25,60 @@ app.use(express.json({ limit: '32kb' }));
 
 const groupCodePattern = /^[A-Z2-9]{8}$/;
 
+function normalizeGroupPlayerName(value) {
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  return name.length > 0 && name.length <= 30 ? name : null;
+}
+
 function makeGroupCode() {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789';
   return Array.from(crypto.randomBytes(8), byte => alphabet[byte % alphabet.length]).join('');
 }
 
+function groupCreator(snapshot, token, playerName) {
+  const hash = snapshot.get('creatorTokenHash');
+  if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) {
+    const tokenHash = crypto.createHash('sha256').update(token).digest();
+    if (crypto.timingSafeEqual(tokenHash, Buffer.from(hash, 'hex'))) return true;
+  }
+  const name = normalizeGroupPlayerName(playerName);
+  const creators = snapshot.get('creatorNames');
+  return !!name && Array.isArray(creators) && creators.some(creator => typeof creator === 'string' && creator.toLowerCase() === name.toLowerCase());
+}
+
 app.post('/api/groups', async (req, res) => {
   if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
   try {
+    const name = normalizeGroupPlayerName(req.body && req.body.name);
+    if (!name) return res.status(400).json({ error: 'Enter a player name up to 30 characters.' });
     const requestedCode = req.body && req.body.code;
     if (requestedCode !== undefined && typeof requestedCode !== 'string') {
       return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding 0 and 1.' });
     }
     const customCode = typeof requestedCode === 'string' ? requestedCode.trim().toUpperCase() : '';
+    const creatorToken = crypto.randomBytes(32).toString('hex');
+    const creatorTokenHash = crypto.createHash('sha256').update(creatorToken).digest('hex');
+    const groupData = { createdAt: new Date().toISOString(), playerNames: [name], creatorTokenHash, creatorNames: [] };
     if (customCode) {
       if (!groupCodePattern.test(customCode)) {
         return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding 0 and 1.' });
       }
       try {
-        await db.collection('recordGroups').doc(customCode).create({ createdAt: new Date().toISOString() });
+        await db.collection('recordGroups').doc(customCode).create(groupData);
       } catch (error) {
         if (error.code === 6 || error.code === 'already-exists') {
           return res.status(409).json({ error: 'That group code is already in use. Please choose another.' });
         }
         throw error;
       }
-      return res.status(201).json({ code: customCode });
+      return res.status(201).json({ code: customCode, playerNames: [name], creatorToken });
     }
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeGroupCode();
       try {
-        await db.collection('recordGroups').doc(code).create({ createdAt: new Date().toISOString() });
-        return res.status(201).json({ code });
+        await db.collection('recordGroups').doc(code).create(groupData);
+        return res.status(201).json({ code, playerNames: [name], creatorToken });
       } catch (error) {
         if (error.code !== 6 && error.code !== 'already-exists') throw error;
       }
@@ -74,12 +96,80 @@ app.get('/api/groups/:code', async (req, res) => {
   if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
   try {
     const group = db.collection('recordGroups').doc(code);
-    if (!(await group.get()).exists) return res.status(404).json({ error: 'Group not found.' });
+    const groupSnapshot = await group.get();
+    if (!groupSnapshot.exists) return res.status(404).json({ error: 'Group not found.' });
+    const playerNames = groupSnapshot.get('playerNames');
+    const creatorNames = groupSnapshot.get('creatorNames');
     const games = await group.collection('games').orderBy('createdAt', 'desc').get();
-    return res.json({ code, games: games.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+    return res.json({ code, playerNames: Array.isArray(playerNames) ? playerNames : [], creatorNames: Array.isArray(creatorNames) ? creatorNames : [], isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
   } catch (error) {
     console.error('Group lookup failed:', error);
     return res.status(500).json({ error: 'Could not load group. Please try again.' });
+  }
+});
+
+app.post('/api/groups/:code/players', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const name = normalizeGroupPlayerName(req.body && req.body.name);
+  if (!name) return res.status(400).json({ error: 'Enter a player name up to 30 characters.' });
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return null;
+      const savedNames = snapshot.get('playerNames');
+      const playerNames = Array.isArray(savedNames)
+        ? savedNames.filter(playerName => typeof playerName === 'string' && playerName.trim()).map(playerName => playerName.trim())
+        : [];
+      const exists = playerNames.some(playerName => playerName.toLowerCase() === name.toLowerCase());
+      if (exists) return { playerNames, added: false };
+      const updatedNames = [...playerNames, name];
+      transaction.update(group, { playerNames: updatedNames });
+      return { playerNames: updatedNames, added: true };
+    });
+    if (!result) return res.status(404).json({ error: 'Group not found.' });
+    return res.json(result);
+  } catch (error) {
+    console.error('Group player registration failed:', error);
+    return res.status(500).json({ error: 'Could not add player to group. Please try again.' });
+  }
+});
+
+app.post('/api/groups/:code/manage-players', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const { name: rawName, action, creatorToken, actorName } = req.body || {};
+  const name = normalizeGroupPlayerName(rawName);
+  if (!name || !['remove', 'grant'].includes(action)) return res.status(400).json({ error: 'Enter a player name and a valid action.' });
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      if (!groupCreator(snapshot, creatorToken, actorName)) return { error: 'Creator access required.', status: 403 };
+      const savedNames = snapshot.get('playerNames');
+      const playerNames = Array.isArray(savedNames) ? savedNames : [];
+      const savedCreators = snapshot.get('creatorNames');
+      const creatorNames = Array.isArray(savedCreators) ? savedCreators : [];
+      const matches = value => typeof value === 'string' && value.trim().toLowerCase() === name.toLowerCase();
+      const player = playerNames.find(matches);
+      if (!player) return { error: 'Player not found in the group.', status: 404 };
+      const updatedNames = action === 'remove' ? playerNames.filter(value => !matches(value)) : playerNames;
+      const updatedCreators = action === 'remove' ? creatorNames.filter(value => !matches(value))
+        : creatorNames.some(matches) ? creatorNames : [...creatorNames, player];
+      transaction.update(group, { playerNames: updatedNames, creatorNames: updatedCreators });
+      const actor = normalizeGroupPlayerName(actorName);
+      const isCreator = groupCreator(snapshot, creatorToken, null) || !!actor && updatedCreators.some(value => typeof value === 'string' && value.toLowerCase() === actor.toLowerCase());
+      return { playerNames: updatedNames, creatorNames: updatedCreators, isCreator };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
+  } catch (error) {
+    console.error('Group player management failed:', error);
+    return res.status(500).json({ error: 'Could not manage group player. Please try again.' });
   }
 });
 
@@ -565,6 +655,14 @@ io.on('connection', (socket) => {
     // Reconnect: existing player ID
     const existing = gs.players[player.id];
     if (existing) {
+      if (name) {
+        const nameLower = name.toLowerCase();
+        const duplicate = Object.entries(gs.players).some(([id, otherPlayer]) =>
+          id !== player.id && ((otherPlayer && otherPlayer.name) || '').toLowerCase() === nameLower
+        );
+        if (duplicate) { socket.emit('join_failed', { reason: 'name_not_unique' }); return; }
+        existing.name = name;
+      }
       existing.socketId = socket.id;
       existing.isConnected = true;
       delete existing.disconnectedAt;

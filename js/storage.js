@@ -3,6 +3,22 @@
 
 window.GoA = window.GoA || {};
 
+GoA.loadPlayerName = function() {
+  try { return (localStorage.getItem(GoA.LAST_NAME_KEY) || '').trim(); }
+  catch (_) { return ''; }
+};
+
+GoA.savePlayerName = function(name) {
+  const value = String(name || '').trim();
+  try { localStorage.setItem(GoA.LAST_NAME_KEY, value); } catch (_) {}
+  return value;
+};
+
+GoA.getPlayerName = function() {
+  const input = GoA.$('nameInput');
+  return input ? GoA.savePlayerName(input.value) : GoA.loadPlayerName();
+};
+
 // ── Reconnect data persistence ────────────────────────────────────────────
 GoA.saveReconnectData = function() {
   try {
@@ -76,7 +92,10 @@ GoA.doReconnect = function() {
   console.log(`[Reconnect] Attempting reconnect to session: ${data.code}, player: ${data.playerId}`);
 
   // Restore player identity from stored data
-  GoA.myName = data.name || '';
+  GoA.myName = GoA.getPlayerName() || data.name || '';
+  GoA.savePlayerName(GoA.myName);
+  const nameInput = GoA.$('nameInput');
+  if (nameInput) nameInput.value = GoA.myName;
   GoA.myTeam = data.team || '';
   GoA.myCharacter = data.character || '';
   GoA.myId = data.playerId || '';

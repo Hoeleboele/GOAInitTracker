@@ -43,7 +43,7 @@ GoA.createRoom = function() {
   GoA.setStatus('Creating room…');
   GoA.gameMode = 'player';
   GoA.myId   = GoA.genId();
-  GoA.myName = (GoA.$('nameInput').value || '').trim();
+  GoA.myName = GoA.getPlayerName();
 
   if (GoA.socket) { try { GoA.socket.disconnect(); } catch (_) {} }
   // Configure Socket.IO reconnection: mobile networks need shorter delays to recover faster
@@ -98,7 +98,7 @@ GoA.joinGame = function(code, opts = {}) {
     clearTimeout(joinTimeout);
     if (!(opts.reuseId && GoA.myId)) {
       GoA.myId   = GoA.genId();
-      GoA.myName = (GoA.$('nameInput').value || 'Player').trim();
+      GoA.myName = GoA.getPlayerName() || 'Player';
     }
     GoA.sessionCode = code.toUpperCase();
     GoA.state = { phase: 'lobby', players: {}, turns: [], currentTurnIndex: 0,
@@ -125,7 +125,13 @@ GoA.joinGame = function(code, opts = {}) {
       GoA.cleanup();
       GoA.showLanding();
     } else if (reason === 'name_not_unique') {
-      GoA.setStatus('Name already taken in this room — choose another name.', true);
+      if (opts.reuseId) {
+        GoA.cleanup({ keepReconnect: true });
+        GoA.showLanding();
+        GoA.toast('Name already taken in this room — change your name and try reconnecting again.');
+      } else {
+        GoA.setStatus('Name already taken in this room — choose another name.', true);
+      }
     } else {
       GoA.setStatus('Could not connect — check the code and try again.', true);
       GoA.gameMode = null;

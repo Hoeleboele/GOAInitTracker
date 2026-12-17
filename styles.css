@@ -79,6 +79,8 @@ body {
 h1, h2, h3 { margin: 0; font-weight: 700; }
 button { font-family: inherit; cursor: pointer; border: none; outline: none; }
 input  { font-family: inherit; outline: none; }
+#nameInput { box-sizing: border-box; width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font-size: 15px; }
+#nameInput:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 
 [hidden] { display: none !important; }
 
@@ -96,12 +98,24 @@ input  { font-family: inherit; outline: none; }
 .records-divider { color: var(--muted); font-size: 11px; font-weight: 700; text-align: center; padding: 12px 0; }
 .records-create label, .records-join label, .records-player-row label, .records-result-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-create small { color: var(--muted); font-size: 11px; font-weight: 400; }
-.records-create input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
+.records-create input, .records-join input, .records-add-player input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
 .records select { width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
 .records input:focus-visible, .records select:focus-visible, .records button:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-group-head, .records-section-head, .records-match-meta, .records-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .records-group-head { margin-bottom: 32px; }
 .records-code { font-size: 28px; font-weight: 800; color: var(--text); letter-spacing: 0; }
+.records-roster { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 16px; padding: 20px; margin-bottom: 28px; border: 1px solid var(--line-warm); border-radius: 6px; background: rgba(30,25,18,.45); }
+.records-roster-heading { grid-column: 1 / -1; }
+.records-roster-heading h2 { font-size: 18px; }
+.records-roster-heading p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.records-roster-list { display: flex; flex-wrap: wrap; align-content: start; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.records-roster-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line-warm); border-radius: 16px; color: var(--text); font-size: 13px; }
+.records-roster-list li small { color: var(--muted); }
+.records-roster-list li button { padding: 2px 4px; background: transparent; color: var(--crystal-lt); font-size: 12px; }
+.records-roster-list .records-roster-empty { padding-left: 0; border: 0; color: var(--muted); }
+.records-add-player { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.records-add-player label { grid-column: 1 / -1; color: var(--muted); font-size: 12px; font-weight: 700; }
+.records-add-player button { min-height: 46px; }
 .records-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .records-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line-warm); }
 .records-tabs button { padding: 14px 0; background: none; color: var(--muted); font-size: 14px; font-weight: 700; border-bottom: 2px solid transparent; }
@@ -150,6 +164,9 @@ input  { font-family: inherit; outline: none; }
   .records-intro h2 { font-size: 26px; }
   .records-entry-actions { padding-top: 16px; }
   .records-group-head { align-items: flex-start; flex-direction: column; }
+  .records-roster { grid-template-columns: 1fr; }
+  .records-add-player { grid-template-columns: 1fr; }
+  .records-add-player label { grid-column: auto; }
   .records-match-teams { grid-template-columns: 1fr; }
   .records-match-team + .records-match-team { border-left: 0; border-top: 1px solid var(--line-warm); }
   .records-result-fields { grid-template-columns: 1fr 1fr; }

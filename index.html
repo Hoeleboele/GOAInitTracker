@@ -17,6 +17,8 @@
       <p class="subtitle">Turn Initiative Tracker</p>
 
       <div id="landingMode" style="display:flex;flex-direction:column;gap:12px;">
+        <label class="label" for="nameInput" style="display:block;text-align:left;">Your name</label>
+        <input type="text" id="nameInput" placeholder="Enter your name" maxlength="30" autocomplete="name" />
         <button class="btn btn-primary" id="btnPlayOnline">Play Online</button>
         <button class="btn btn-secondary" id="btnPlayOffline">Play Offline</button>
         <button class="btn btn-secondary" id="btnRecords">Game Records</button>
@@ -24,8 +26,6 @@
       </div>
 
       <div id="landingMain" style="display:none;flex-direction:column;">
-        <input type="text" id="nameInput" placeholder="Your name" maxlength="20" autocomplete="off" />
-
         <div class="label" style="text-align:left;margin-top:4px;">Your team</div>
         <div class="team-toggle">
           <button class="team-btn team-blue" id="btnTeamBlue" type="button">💎 Blue</button>
@@ -258,6 +258,15 @@
           <div><span class="records-kicker">GROUP CODE</span><div class="records-code" id="recordsCode"></div></div>
           <div class="records-header-actions"><button class="btn btn-sm btn-ghost" id="copyGroupCode" type="button">Copy code</button><button class="btn btn-sm btn-ghost" id="changeGroup" type="button">Change group</button><button class="btn btn-primary" id="showGameForm" type="button">+ Record game</button></div>
         </div>
+        <section class="records-roster" aria-labelledby="recordsRosterTitle">
+          <div class="records-roster-heading"><div><h2 id="recordsRosterTitle">Group players</h2><p>Manage names available when recording a game.</p></div></div>
+          <ul id="recordsRoster" class="records-roster-list"></ul>
+          <form id="addGroupPlayerForm" class="records-add-player">
+            <label for="newGroupPlayerName">Add a player name</label>
+            <input id="newGroupPlayerName" type="text" maxlength="30" placeholder="Enter a name" required />
+            <button class="btn btn-secondary" type="submit">Add name</button>
+          </form>
+        </section>
         <div class="records-tabs" role="tablist" aria-label="Group records">
           <button type="button" id="historyTab" role="tab" aria-selected="true">Match history</button>
           <button type="button" id="statsTab" role="tab" aria-selected="false">Player stats</button>

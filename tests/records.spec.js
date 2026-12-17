@@ -4,29 +4,43 @@ const { pathToFileURL } = require('url');
 
 test('group games and player statistics are shared across devices', async ({ browser }) => {
   const games = [];
+  const playerNames = [];
   const contexts = await Promise.all([browser.newContext(), browser.newContext({ viewport: { width: 375, height: 812 } })]);
   for (const context of contexts) {
     await context.route('**/api/groups**', async route => {
       const request = route.request();
       const url = new URL(request.url());
       if (request.method() === 'POST' && url.pathname === '/api/groups') {
-        return route.fulfill({ status: 201, json: { code: 'ABCDEFGH' } });
+        const name = request.postDataJSON().name;
+        playerNames.push(name);
+        return route.fulfill({ status: 201, json: { code: 'ABCDEFGH', playerNames: [...playerNames] } });
+      }
+      if (request.method() === 'POST' && url.pathname === '/api/groups/ABCDEFGH/players') {
+        const name = request.postDataJSON().name;
+        const added = !playerNames.some(playerName => playerName.toLowerCase() === name.toLowerCase());
+        if (added) playerNames.push(name);
+        return route.fulfill({ json: { playerNames: [...playerNames], added } });
       }
       if (request.method() === 'POST' && url.pathname === '/api/groups/ABCDEFGH/games') {
         const game = { ...request.postDataJSON(), id: String(games.length), createdAt: new Date().toISOString() };
         games.unshift(game);
         return route.fulfill({ status: 201, json: game });
       }
-      if (url.pathname === '/api/groups/ABCDEFGH') return route.fulfill({ json: { code: 'ABCDEFGH', games } });
+      if (url.pathname === '/api/groups/ABCDEFGH') return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: [...playerNames], games } });
       return route.fulfill({ status: 404, json: { error: 'Group not found.' } });
     });
   }
   const [first, second] = await Promise.all(contexts.map(context => context.newPage()));
   const url = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
   await first.goto(url);
+  await first.fill('#nameInput', 'Host');
   await first.click('#btnRecords');
   await first.click('#createGroup');
   await expect(first.locator('#recordsCode')).toHaveText('ABCDEFGH');
+  await expect(first.locator('#recordsRoster')).toContainText('Host');
+  await first.fill('#newGroupPlayerName', 'Carol');
+  await first.click('#addGroupPlayerForm button[type=submit]');
+  await expect(first.locator('#recordsRoster')).toContainText('Carol');
   await first.click('#showGameForm');
   await first.selectOption('[name=winner]', 'blue');
   await first.selectOption('[name=winType]', 'end-game-push');
@@ -40,10 +54,14 @@ test('group games and player statistics are shared across devices', async ({ bro
   expect(games[0].players).toEqual([{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }]);
 
   await second.goto(url);
+  await second.fill('#nameInput', 'Diane');
   await second.click('#btnRecords');
   await second.fill('#groupCodeInput', 'abcdefgh');
   await second.click('button:has-text("Open group")');
   await expect(second.locator('#recordsHistory')).toContainText('Alice');
+  await expect(second.locator('#recordsRoster')).toContainText('Diane');
+  await expect(second.locator('#recordsRoster')).toContainText('Carol');
+  await expect(second.locator('#recordsRoster')).toContainText('Host');
   await second.click('#statsTab');
   await expect(second.locator('#recordsStats')).toContainText('100%');
   await expect(second.locator('#recordsStats')).toContainText('0%');
@@ -51,6 +69,10 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(second.locator('#recordsStats')).toContainText('Arien');
   expect(await second.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await second.click('#showGameForm');
+  await expect(second.locator('#recordPlayerNames option[value="Diane"]')).toHaveCount(1);
+  await expect(second.locator('#recordPlayerNames option[value="Host"]')).toHaveCount(1);
+  await expect(second.locator('#recordPlayerNames option[value="Carol"]')).toHaveCount(1);
+  await expect(second.locator('#recordPlayerNames option[value="Alice"]')).toHaveCount(1);
   await second.selectOption('[name=winner]', 'orange');
   await second.selectOption('[name=winType]', 'kills');
   const secondRows = second.locator('.records-player-row');
@@ -70,6 +92,7 @@ test('group games and player statistics are shared across devices', async ({ bro
 test('reports an unavailable records service', async ({ page }) => {
   await page.route('**/api/groups', route => route.fulfill({ status: 503, json: { error: 'Game records are unavailable. Please try again later.' } }));
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
   await page.click('#btnRecords');
   await page.click('#createGroup');
   await expect(page.locator('#recordsStatus')).toContainText('unavailable');
@@ -83,6 +106,7 @@ test('creates a group with a custom code', async ({ page }) => {
     return route.fulfill({ status: 201, json: { code: submittedCode } });
   });
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
   await page.click('#btnRecords');
   await page.fill('#createGroupCodeInput', 'iogames2');
   await page.click('#createGroup');
@@ -96,9 +120,131 @@ test('shows when a custom group code is already in use', async ({ page }) => {
     json: { error: 'That group code is already in use. Please choose another.' },
   }));
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
   await page.click('#btnRecords');
   await page.fill('#createGroupCodeInput', 'mystery2');
   await page.click('#createGroup');
   await expect(page.locator('#recordsStatus')).toContainText('already in use');
   await expect(page.locator('#createGroup')).toBeEnabled();
+});
+
+test('remembers the main-menu name and uses it when creating a records group', async ({ page }) => {
+  let submittedName;
+  await page.route('**/api/groups', async route => {
+    submittedName = route.request().postDataJSON().name;
+    return route.fulfill({ status: 201, json: { code: 'ABCDEFGH', playerNames: [submittedName] } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Saved Name');
+  await page.reload();
+  await expect(page.locator('#nameInput')).toHaveValue('Saved Name');
+  await page.click('#btnRecords');
+  await page.click('#createGroup');
+  await expect(page.locator('#recordsRoster')).toContainText('Saved Name');
+  expect(submittedName).toBe('Saved Name');
+});
+
+test('creators can delegate access and remove roster players without changing history', async ({ browser }) => {
+  let playerNames = [];
+  let creatorNames = [];
+  let failRemoval = true;
+  const games = [{ id: '1', createdAt: new Date().toISOString(), winner: 'blue', winType: 'kills', players: [
+    { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
+  ] }];
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  for (const context of contexts) {
+    await context.route('**/api/groups**', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/api/groups') {
+        playerNames = ['Host'];
+        return route.fulfill({ json: { code: 'ABCDEFGH', playerNames, creatorToken: 'creator-token' } });
+      }
+      if (url.pathname.endsWith('/players')) {
+        const name = request.postDataJSON().name;
+        if (!playerNames.some(value => value.toLowerCase() === name.toLowerCase())) playerNames.push(name);
+        return route.fulfill({ json: { playerNames, added: true } });
+      }
+      if (url.pathname.endsWith('/manage-players')) {
+        const { name, action, actorName, creatorToken } = request.postDataJSON();
+        if (action === 'remove' && failRemoval) {
+          failRemoval = false;
+          return route.fulfill({ status: 500, json: { error: 'Removal failed.' } });
+        }
+        if (creatorToken !== 'creator-token' && !creatorNames.some(value => value.toLowerCase() === actorName.toLowerCase())) {
+          return route.fulfill({ status: 403, json: { error: 'Creator access required.' } });
+        }
+        if (action === 'grant') creatorNames.push(name);
+        else {
+          playerNames = playerNames.filter(value => value !== name);
+          creatorNames = creatorNames.filter(value => value !== name);
+        }
+        return route.fulfill({ json: { playerNames, creatorNames, isCreator: creatorToken === 'creator-token' || creatorNames.includes(actorName) } });
+      }
+      const isCreator = request.headers()['x-creator-token'] === 'creator-token' || creatorNames.some(name => name.toLowerCase() === (url.searchParams.get('name') || '').toLowerCase());
+      return route.fulfill({ json: { code: 'ABCDEFGH', playerNames, creatorNames, isCreator, games } });
+    });
+  }
+  try {
+    const [host, member] = await Promise.all(contexts.map(context => context.newPage()));
+    const url = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
+    await host.goto(url);
+    await host.fill('#nameInput', 'Host');
+    await host.click('#btnRecords');
+    await host.click('#createGroup');
+    await host.fill('#newGroupPlayerName', 'Alice');
+    await host.click('#addGroupPlayerForm button[type=submit]');
+    await expect(host.getByRole('button', { name: 'Grant creator access to Alice' })).toBeVisible();
+    await member.goto(url);
+    await member.fill('#nameInput', 'Alice');
+    await member.click('#btnRecords');
+    await member.fill('#groupCodeInput', 'ABCDEFGH');
+    await member.click('button:has-text("Open group")');
+    await expect(member.getByRole('button', { name: 'Remove Host from group' })).toHaveCount(0);
+    host.once('dialog', dialog => dialog.accept());
+    await host.getByRole('button', { name: 'Grant creator access to Alice' }).click();
+    await expect(host.locator('#recordsStatus')).toContainText('Creator access granted');
+    await member.click('#refreshRecords');
+    await expect(member.getByRole('button', { name: 'Remove Host from group' })).toBeVisible();
+    member.once('dialog', dialog => dialog.accept());
+    await member.getByRole('button', { name: 'Remove Alice from group' }).click();
+    await expect(member.locator('#recordsStatus')).toContainText('Removal failed.');
+    await expect(member.locator('#recordsRoster')).toContainText('Alice');
+    member.once('dialog', dialog => dialog.accept());
+    await member.getByRole('button', { name: 'Remove Alice from group' }).click();
+    await expect(member.locator('#recordsRoster')).not.toContainText('Alice');
+    await expect(member.getByRole('button', { name: 'Remove Host from group' })).toHaveCount(0);
+    await expect(member.locator('#recordsHistory')).toContainText('Alice');
+    await member.click('#statsTab');
+    await expect(member.locator('#recordsStats')).toContainText('Alice');
+    await host.reload();
+    await host.click('#btnRecords');
+    await host.click('button:has-text("Open group")');
+    await expect(host.getByRole('button', { name: 'Remove Host from group' })).toBeVisible();
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
+test('reconnect uses the saved main-menu name', async ({ page }) => {
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Current Name');
+  await page.evaluate(() => {
+    localStorage.setItem(GoA.RECONNECT_KEY, JSON.stringify({
+      code: 'ABCD',
+      playerId: 'player-id',
+      name: 'Previous Name',
+      team: 'blue',
+      character: 'hanu',
+      timestamp: Date.now(),
+    }));
+    GoA.updateReconnectButton();
+    GoA.joinGame = (code, options) => {
+      window.reconnectAttempt = { code, options, name: GoA.myName };
+    };
+  });
+
+  await page.click('#btnReconnect');
+  const attempt = await page.evaluate(() => window.reconnectAttempt);
+  expect(attempt).toEqual({ code: 'ABCD', options: { reuseId: true }, name: 'Current Name' });
 });

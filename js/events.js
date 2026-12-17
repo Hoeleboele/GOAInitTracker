@@ -5,7 +5,7 @@ window.GoA = window.GoA || {};
 
 // ── Landing buttons ────────────────────────────────────────────────────────
 GoA.$('btnHost').addEventListener('click', () => {
-  const name = (GoA.$('nameInput').value || '').trim();
+  const name = GoA.getPlayerName();
   if (!name) {
     GoA.$('nameInput').focus();
     GoA.$('nameInput').placeholder = 'Enter your name first!';
@@ -18,7 +18,7 @@ GoA.$('btnHost').addEventListener('click', () => {
 });
 
 GoA.$('btnShowJoin').addEventListener('click', () => {
-  const name = (GoA.$('nameInput').value || '').trim();
+  const name = GoA.getPlayerName();
   if (!name) {
     GoA.$('nameInput').focus();
     GoA.$('nameInput').placeholder = 'Enter your name first!';
@@ -46,16 +46,13 @@ GoA.$('btnReconnect').addEventListener('click', GoA.doReconnect);
 // Show reconnect button if a previous session is saved
 GoA.updateReconnectButton();
 
-// Persist last entered player name across visits
+// Restore and persist the shared player name across visits.
 (function initLastName() {
   const el = GoA.$('nameInput');
   if (!el) return;
-  try {
-    const saved = (localStorage.getItem(GoA.LAST_NAME_KEY) || '').trim();
-    if (saved) el.value = saved;
-  } catch (_) {}
+  el.value = GoA.loadPlayerName();
   el.addEventListener('input', () => {
-    try { localStorage.setItem(GoA.LAST_NAME_KEY, (el.value || '').trim()); } catch (_) {}
+    GoA.savePlayerName(el.value);
   });
 })();
 
