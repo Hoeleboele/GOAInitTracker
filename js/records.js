@@ -8,6 +8,7 @@ window.GoA = window.GoA || {};
   let group = null;
   let editingGameId = null;
   let dashboardPlayer = null;
+  let pendingRequest = null;
 
   function status(message, error) {
     element('recordsStatus').textContent = message || '';
@@ -62,7 +63,9 @@ window.GoA = window.GoA || {};
         try { token = creatorToken(code); }
         catch (error) { storageError = true; }
       }
-      const loaded = await request('/api/groups/' + encodeURIComponent(code) + (spectator ? '' : '?name=' + encodeURIComponent(GoA.getPlayerName())), {
+      if (pendingRequest && pendingRequest.code !== code) pendingRequest = null;
+      const query = spectator ? (pendingRequest ? '?requester=' + encodeURIComponent(pendingRequest.name) : '') : '?name=' + encodeURIComponent(GoA.getPlayerName());
+      const loaded = await request('/api/groups/' + encodeURIComponent(code) + query, {
         headers: token ? { 'X-Creator-Token': token } : {},
       });
       if (playerName) {
@@ -72,7 +75,17 @@ window.GoA = window.GoA || {};
           body: JSON.stringify({ name: playerName }),
         });
         loaded.playerNames = roster.playerNames;
-      }
+        if (roster.requested) {
+          pendingRequest = { code: loaded.code, name: playerName };
+          spectator = true;
+        } else pendingRequest = null;
+      } else if (pendingRequest && pendingRequest.code === loaded.code &&
+          (loaded.playerNames || []).some(name => name.toLowerCase() === pendingRequest.name.toLowerCase())) {
+        // Approved while spectating: reopen as a full member.
+        const approvedName = pendingRequest.name;
+        pendingRequest = null;
+        return openGroup(code, approvedName, false);
+      } else if (pendingRequest && !loaded.pendingRequest) pendingRequest = null;
       if (!group || group.code !== loaded.code) {
         resetHistoryFilters();
         dashboardPlayer = null;
@@ -275,6 +288,12 @@ window.GoA = window.GoA || {};
 
   function renderGroup() {
     element('recordsSpectatorNotice').hidden = !group.spectator;
+    element('recordsSpectatorNotice').textContent = pendingRequest && pendingRequest.code === group.code
+      ? 'Access requested — viewing only until a group member accepts your request. Refresh to check.'
+      : 'Spectator mode — viewing only. Join requests must be accepted by a group member.';
+    const requests = !group.spectator && Array.isArray(group.joinRequests) ? group.joinRequests : [];
+    element('recordsJoinRequests').hidden = !requests.length;
+    element('recordsJoinRequestList').innerHTML = requests.map(name => '<li><span>' + escape(name) + '</span><button type="button" data-request-action="approve" data-name="' + escape(name) + '">Accept</button><button type="button" data-request-action="deny" data-name="' + escape(name) + '">Deny</button></li>').join('');
     element('showGameForm').hidden = !!group.spectator;
     element('addGroupPlayerForm').hidden = !!group.spectator;
     element('importGroupBackupControls').hidden = !!group.spectator;
@@ -450,7 +469,7 @@ window.GoA = window.GoA || {};
       const result = await request('/api/groups/' + encodeURIComponent(group.code) + '/players', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, actorName: GoA.getPlayerName() }),
       });
       group.playerNames = result.playerNames;
       input.value = '';
@@ -480,6 +499,22 @@ window.GoA = window.GoA || {};
       group.isCreator = result.isCreator;
       renderGroup();
       status(action === 'grant' ? 'Creator access granted.' : 'Player removed from the group.');
+    } catch (error) { status(error.message, true); button.disabled = false; }
+  });
+  element('recordsJoinRequestList').addEventListener('click', async event => {
+    const button = event.target.closest('button[data-request-action]');
+    if (!button || !group || group.spectator) return;
+    button.disabled = true;
+    try {
+      const result = await request('/api/groups/' + encodeURIComponent(group.code) + '/join-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: button.dataset.name, action: button.dataset.requestAction, actorName: GoA.getPlayerName() }),
+      });
+      group.playerNames = result.playerNames;
+      group.joinRequests = result.joinRequests;
+      renderGroup();
+      status(button.dataset.requestAction === 'approve' ? 'Player accepted into the group.' : 'Join request denied.');
     } catch (error) { status(error.message, true); button.disabled = false; }
   });
   element('changeGroup').addEventListener('click', () => selectView('entry'));

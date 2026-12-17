@@ -118,7 +118,12 @@ app.get('/api/groups/:code', async (req, res) => {
     const playerNames = groupSnapshot.get('playerNames');
     const creatorNames = groupSnapshot.get('creatorNames');
     const games = await group.collection('games').orderBy('createdAt', 'desc').get();
-    return res.json({ code, playerNames: groupPlayerNames(playerNames), dashboardPreferences: groupSnapshot.get('dashboardPreferences') || [], creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
+    const viewer = normalizeGroupPlayerName(req.query.name);
+    const requester = normalizeGroupPlayerName(req.query.requester);
+    const sameName = value => !!value && typeof value === 'string' && value.toLowerCase() === viewer?.toLowerCase();
+    const isMember = !!viewer && groupPlayerNames(playerNames).some(sameName);
+    const joinRequests = groupPlayerNames(groupSnapshot.get('joinRequests'));
+    return res.json({ code, joinRequests: isMember ? joinRequests : [], pendingRequest: !!requester && joinRequests.some(value => value.toLowerCase() === requester.toLowerCase()), playerNames: groupPlayerNames(playerNames), dashboardPreferences: groupSnapshot.get('dashboardPreferences') || [], creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
       const game = doc.data();
       return { id: doc.id, ...game, players: game.players.map(player => ({ ...player, name: formatGroupPlayerName(player.name) })) };
     }) });
@@ -134,24 +139,61 @@ app.post('/api/groups/:code/players', async (req, res) => {
   if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
   const name = normalizeGroupPlayerName(req.body && req.body.name);
   if (!name) return res.status(400).json({ error: 'Enter a player name up to 30 characters.' });
+  const actor = normalizeGroupPlayerName(req.body && req.body.actorName);
   try {
     const group = db.collection('recordGroups').doc(code);
     const result = await db.runTransaction(async transaction => {
       const snapshot = await transaction.get(group);
       if (!snapshot.exists) return null;
-      const savedNames = snapshot.get('playerNames');
-      const playerNames = groupPlayerNames(savedNames);
-      const exists = playerNames.some(playerName => playerName.toLowerCase() === name.toLowerCase());
-      if (exists) return { playerNames, added: false };
-      const updatedNames = [...playerNames, name];
-      transaction.update(group, { playerNames: updatedNames });
-      return { playerNames: updatedNames, added: true };
+      const playerNames = groupPlayerNames(snapshot.get('playerNames'));
+      const matches = value => value.toLowerCase() === name.toLowerCase();
+      if (playerNames.some(matches)) return { playerNames, added: false };
+      // Existing members add names directly; everyone else must be approved.
+      if (actor && playerNames.some(value => value.toLowerCase() === actor.toLowerCase())) {
+        const updatedNames = [...playerNames, name];
+        transaction.update(group, { playerNames: updatedNames });
+        return { playerNames: updatedNames, added: true };
+      }
+      const joinRequests = groupPlayerNames(snapshot.get('joinRequests'));
+      if (!joinRequests.some(matches)) transaction.update(group, { joinRequests: [...joinRequests, name] });
+      return { playerNames, added: false, requested: true };
     });
     if (!result) return res.status(404).json({ error: 'Group not found.' });
     return res.json(result);
   } catch (error) {
     console.error('Group player registration failed:', error);
     return res.status(500).json({ error: 'Could not add player to group. Please try again.' });
+  }
+});
+
+app.post('/api/groups/:code/join-requests', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const { name: rawName, actorName, action } = req.body || {};
+  const name = normalizeGroupPlayerName(rawName);
+  const actor = normalizeGroupPlayerName(actorName);
+  if (!name || !actor || !['approve', 'deny'].includes(action)) return res.status(400).json({ error: 'Enter a player name and a valid action.' });
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      const playerNames = groupPlayerNames(snapshot.get('playerNames'));
+      if (!playerNames.some(value => value.toLowerCase() === actor.toLowerCase())) return { error: 'Only group members can answer join requests.', status: 403 };
+      const matches = value => value.toLowerCase() === name.toLowerCase();
+      const joinRequests = groupPlayerNames(snapshot.get('joinRequests'));
+      if (!joinRequests.some(matches)) return { error: 'Join request not found.', status: 404 };
+      const remaining = joinRequests.filter(value => !matches(value));
+      const updatedNames = action === 'approve' && !playerNames.some(matches) ? [...playerNames, name] : playerNames;
+      transaction.update(group, { playerNames: updatedNames, joinRequests: remaining });
+      return { playerNames: updatedNames, joinRequests: remaining };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
+  } catch (error) {
+    console.error('Join request response failed:', error);
+    return res.status(500).json({ error: 'Could not answer join request. Please try again.' });
   }
 });
 

@@ -92,8 +92,8 @@ test('creator permissions protect roster management and removal preserves games'
     const token = created.data.creatorToken;
     expect(token).toMatch(/^[a-f0-9]{64}$/);
     expect(documents.get('ABCDEFGH').creatorTokenHash).not.toBe(token);
-    await call('/ABCDEFGH/players', { name: 'Alice' });
-    await call('/ABCDEFGH/players', { name: 'Bob' });
+    await call('/ABCDEFGH/players', { name: 'Alice', actorName: 'Host' });
+    await call('/ABCDEFGH/players', { name: 'Bob', actorName: 'Host' });
     expect((await call('/ABCDEFGH')).data.dashboardPreferences).toEqual([]);
     expect((await call('/MISSING2/dashboard-preference', { name: 'Alice', champion: 'arien' }, {}, 'PUT')).status).toBe(404);
     expect((await call('/ABCDEFGH/dashboard-preference', { name: 'Missing', champion: 'arien' }, {}, 'PUT')).status).toBe(403);
@@ -144,7 +144,15 @@ test('creator permissions protect roster management and removal preserves games'
     expect(removed.data.isCreator).toBe(false);
     expect((await call('/ABCDEFGH/manage-players', { action: 'remove', name: 'Bob', actorName: 'Alice' })).status).toBe(403);
     expect((await call('/ABCDEFGH')).data.games[0].players[0].name).toBe('Alice');
-    await call('/ABCDEFGH/players', { name: 'Alice' });
+    const requested = await call('/ABCDEFGH/players', { name: 'Alice' });
+    expect(requested.data).toMatchObject({ added: false, requested: true });
+    expect(requested.data.playerNames).toEqual(['Host', 'Bob']);
+    expect((await call('/ABCDEFGH?name=Host')).data.joinRequests).toEqual(['Alice']);
+    expect((await call('/ABCDEFGH?name=Bob')).data.joinRequests).toEqual(['Alice']);
+    expect((await call('/ABCDEFGH?requester=alice')).data).toMatchObject({ pendingRequest: true, joinRequests: [] });
+    expect((await call('/ABCDEFGH/join-requests', { name: 'Alice', action: 'approve', actorName: 'Alice' })).status).toBe(403);
+    expect((await call('/ABCDEFGH/join-requests', { name: 'Alice', action: 'approve', actorName: 'Bob' })).data.playerNames).toEqual(['Host', 'Bob', 'Alice']);
+    expect((await call('/ABCDEFGH?name=Host')).data.joinRequests).toEqual([]);
     expect((await call('/ABCDEFGH?name=Alice')).data.isCreator).toBe(false);
     documents.set('LEGACY22', { playerNames: ['Host'] });
     expect((await call('/LEGACY22/manage-players', { action: 'grant', name: 'Host', actorName: 'Host' })).status).toBe(403);
@@ -158,8 +166,8 @@ test('creator permissions protect roster management and removal preserves games'
     expect(legacy.data.isCreator).toBe(true);
     expect(legacy.data.games[0].players[0].name).toBe('Alicesmith');
     expect((await call('/LEGACY33/players', { name: ' aLICe smith ' })).data.added).toBe(false);
-    expect((await call('/LEGACY33/players', { name: ' c arol ' })).data.playerNames).toEqual(['Alicesmith', 'Bob', 'Carol']);
-    expect((await call('/LEGACY33/players', { name: ' 2 fast ' })).data.playerNames).toContain('2fast');
+    expect((await call('/LEGACY33/players', { name: ' c arol ', actorName: 'bob' })).data.playerNames).toEqual(['Alicesmith', 'Bob', 'Carol']);
+    expect((await call('/LEGACY33/players', { name: ' 2 fast ', actorName: 'bob' })).data.playerNames).toContain('2fast');
     const duplicate = { winner: 'blue', winType: 'kills', players: [
       { name: 'alice smith', champion: 'arien', team: 'blue' }, { name: 'ALICESMITH', champion: 'bain', team: 'orange' },
     ] };
