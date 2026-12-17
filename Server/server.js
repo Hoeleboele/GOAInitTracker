@@ -173,10 +173,13 @@ app.post('/api/groups/:code/manage-players', async (req, res) => {
   }
 });
 
-app.post('/api/groups/:code/games', async (req, res) => {
+async function saveRecordedGame(req, res) {
   if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
   const code = req.params.code.toUpperCase();
   if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  if (req.params.gameId && (req.params.gameId.includes('/') || req.params.gameId === '.' || req.params.gameId === '..' || Buffer.byteLength(req.params.gameId, 'utf8') > 1500)) {
+    return res.status(400).json({ error: 'Invalid game ID.' });
+  }
   const { winner, winType, players } = req.body || {};
   const validPlayers = Array.isArray(players) && players.length >= 2 && players.length <= 10 && players.every(player =>
     player && typeof player.name === 'string' && player.name.trim().length > 0 && player.name.trim().length <= 30 &&
@@ -190,15 +193,32 @@ app.post('/api/groups/:code/games', async (req, res) => {
   }
   try {
     const group = db.collection('recordGroups').doc(code);
+    const game = { winner, winType, players: players.map(player => ({ name: player.name.trim(), champion: player.champion, team: player.team })) };
+    if (req.params.gameId) {
+      const doc = group.collection('games').doc(req.params.gameId);
+      const saved = await db.runTransaction(async transaction => {
+        const groupSnapshot = await transaction.get(group);
+        if (!groupSnapshot.exists) return null;
+        const gameSnapshot = await transaction.get(doc);
+        if (!gameSnapshot.exists) return null;
+        transaction.update(doc, game);
+        return { id: doc.id, ...gameSnapshot.data(), ...game };
+      });
+      if (!saved) return res.status(404).json({ error: 'Group or game not found.' });
+      return res.json(saved);
+    }
     if (!(await group.get()).exists) return res.status(404).json({ error: 'Group not found.' });
-    const game = { winner, winType, players: players.map(player => ({ name: player.name.trim(), champion: player.champion, team: player.team })), createdAt: new Date().toISOString() };
+    game.createdAt = new Date().toISOString();
     const doc = await group.collection('games').add(game);
     return res.status(201).json({ id: doc.id, ...game });
   } catch (error) {
     console.error('Game save failed:', error);
     return res.status(500).json({ error: 'Could not save game. Please try again.' });
   }
-});
+}
+
+app.post('/api/groups/:code/games', saveRecordedGame);
+app.put('/api/groups/:code/games/:gameId', saveRecordedGame);
 
 const server = http.createServer(app);
 const io = new Server(server, {

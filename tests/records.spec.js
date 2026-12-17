@@ -5,6 +5,7 @@ const { pathToFileURL } = require('url');
 test('group games and player statistics are shared across devices', async ({ browser }) => {
   const games = [];
   const playerNames = [];
+  let failEdit = true;
   const contexts = await Promise.all([browser.newContext(), browser.newContext({ viewport: { width: 375, height: 812 } })]);
   for (const context of contexts) {
     await context.route('**/api/groups**', async route => {
@@ -25,6 +26,16 @@ test('group games and player statistics are shared across devices', async ({ bro
         const game = { ...request.postDataJSON(), id: String(games.length), createdAt: new Date().toISOString() };
         games.unshift(game);
         return route.fulfill({ status: 201, json: game });
+      }
+      if (request.method() === 'PUT' && url.pathname.startsWith('/api/groups/ABCDEFGH/games/')) {
+        if (failEdit) {
+          failEdit = false;
+          return route.fulfill({ status: 500, json: { error: 'Edit failed.' } });
+        }
+        const index = games.findIndex(game => game.id === url.pathname.split('/').pop());
+        if (index < 0) return route.fulfill({ status: 404, json: { error: 'Game not found.' } });
+        games[index] = { ...games[index], ...request.postDataJSON() };
+        return route.fulfill({ json: games[index] });
       }
       if (url.pathname === '/api/groups/ABCDEFGH') return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: [...playerNames], games } });
       return route.fulfill({ status: 404, json: { error: 'Group not found.' } });
@@ -76,7 +87,9 @@ test('group games and player statistics are shared across devices', async ({ bro
   await second.selectOption('[name=winner]', 'orange');
   await second.selectOption('[name=winType]', 'kills');
   const secondRows = second.locator('.records-player-row');
-  await secondRows.nth(0).locator('[name=player]').fill('alice');
+  await secondRows.nth(0).getByRole('button', { name: 'Choose existing player' }).click();
+  await secondRows.nth(0).getByLabel('Existing player').selectOption('Alice');
+  await expect(secondRows.nth(0).locator('[name=player]')).toHaveValue('Alice');
   await secondRows.nth(0).locator('[name=champion]').selectOption('arien');
   await secondRows.nth(1).locator('[name=player]').fill('Bob');
   await secondRows.nth(1).locator('[name=champion]').selectOption('brogan');
@@ -86,6 +99,29 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(first.locator('#recordsHistory')).toContainText('Kills victory');
   await first.click('#statsTab');
   await expect(first.locator('#recordsStats')).toContainText('1 wins / 2 games');
+  await first.locator('summary', { hasText: 'Alice' }).click();
+  await expect(first.locator('.records-stat', { hasText: 'Alice' }).locator('.records-champion-stats')).toContainText('50%');
+  await first.click('#historyTab');
+  await first.getByRole('button', { name: 'Edit game' }).first().click();
+  await expect(first.locator('#gameFormTitle')).toHaveText('Edit game');
+  await expect(first.locator('[name=winner]')).toHaveValue('orange');
+  await expect(first.locator('.records-player-row').nth(1).locator('[name=champion]')).toHaveValue('brogan');
+  await first.selectOption('[name=winner]', 'blue');
+  await first.click('button:has-text("Save game")');
+  await expect(first.locator('#recordsStatus')).toContainText('Edit failed.');
+  await expect(first.locator('[name=winner]')).toHaveValue('blue');
+  expect(games[0].winner).toBe('orange');
+  await first.click('button:has-text("Save game")');
+  await expect(first.locator('#recordsHistory')).toContainText('Kills victory');
+  expect(games).toHaveLength(2);
+  expect(games[0].winner).toBe('blue');
+  await second.click('#refreshRecords');
+  await expect(second.locator('#recordsStats')).toContainText('2 wins / 2 games');
+  await second.locator('summary', { hasText: 'Alice' }).click();
+  await expect(second.locator('.records-stat', { hasText: 'Alice' }).locator('.records-champion-stats')).toContainText('100%');
+  await second.click('#showGameForm');
+  await expect(second.locator('#gameFormTitle')).toHaveText('Record a game');
+  await expect(second.locator('[name=winner]')).toHaveValue('');
   await Promise.all(contexts.map(context => context.close()));
 });
 

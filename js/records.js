@@ -5,6 +5,7 @@ window.GoA = window.GoA || {};
   const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
   const winLabels = { kills: 'Kills', push: 'Push', 'end-game-push': 'End game push' };
   let group = null;
+  let editingGameId = null;
 
   function status(message, error) {
     element('recordsStatus').textContent = message || '';
@@ -76,7 +77,7 @@ window.GoA = window.GoA || {};
     } else {
       history.innerHTML = '<div class="records-list-heading"><span>RECENT MATCHES</span><span>' + group.games.length + ' ' + (group.games.length === 1 ? 'GAME' : 'GAMES') + '</span></div>' + group.games.map(game => {
         const teams = ['blue', 'orange'].map(team => '<div class="records-match-team ' + team + '"><strong>' + (team === 'blue' ? 'Blue' : 'Orange') + (game.winner === team ? ' · Winner' : '') + '</strong><div>' + game.players.filter(player => player.team === team).map(player => '<span class="records-match-player"><img src="' + escape(GoA.charIconPath(player.champion)) + '" alt=""><span>' + escape(player.name) + '<small>' + escape(championName(player.champion)) + '</small></span></span>').join('') + '</div></div>').join('');
-        return '<article class="records-match"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time>' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })) + '</time></div><div class="records-match-teams">' + teams + '</div></article>';
+        return '<article class="records-match"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time>' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })) + '</time><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div><div class="records-match-teams">' + teams + '</div></article>';
       }).join('');
     }
 
@@ -117,14 +118,31 @@ window.GoA = window.GoA || {};
     element('recordsStats').innerHTML = players.size ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + Array.from(players.values()).sort((first, second) => second.wins / second.games - first.wins / first.games || first.name.localeCompare(second.name)).map(player => '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games</small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>').join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
   }
 
-  function addPlayer(team) {
+  function addPlayer(team, player) {
     const rows = element('recordPlayers');
     if (rows.children.length >= 10) return;
     const row = document.createElement('div');
     row.className = 'records-player-row';
-    row.innerHTML = '<label>Player<input type="text" name="player" maxlength="30" list="recordPlayerNames" placeholder="Player name" required></label><label>Champion<select name="champion" required><option value="">Select champion</option>' + GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '">' + escape(champion.name) + '</option>').join('') + '</select></label><label>Team<select name="team"><option value="blue">Blue</option><option value="orange">Orange</option></select></label><button class="records-remove" type="button" title="Remove player" aria-label="Remove player">×</button>';
+    row.innerHTML = '<div class="records-player-name"><label>Player<input type="text" name="player" maxlength="30" list="recordPlayerNames" placeholder="Player name" required></label><button type="button" class="btn btn-sm btn-secondary records-choose-player" aria-expanded="false">Choose existing player</button><label class="records-player-picker" hidden>Existing player<select><option value="">Select player</option>' + Array.from(element('recordPlayerNames').options).map(option => '<option value="' + escape(option.value) + '">' + escape(option.value) + '</option>').join('') + '</select></label></div><label>Champion<select name="champion" required><option value="">Select champion</option>' + GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '">' + escape(champion.name) + '</option>').join('') + '</select></label><label>Team<select name="team"><option value="blue">Blue</option><option value="orange">Orange</option></select></label><button class="records-remove" type="button" title="Remove player" aria-label="Remove player">×</button>';
     row.querySelector('[name=team]').value = team || 'blue';
-    row.querySelector('button').addEventListener('click', () => { row.remove(); element('addRecordPlayer').disabled = false; });
+    if (player) {
+      row.querySelector('[name=player]').value = player.name;
+      row.querySelector('[name=champion]').value = player.champion;
+    }
+    const picker = row.querySelector('.records-player-picker');
+    const choose = row.querySelector('.records-choose-player');
+    choose.addEventListener('click', () => {
+      picker.hidden = !picker.hidden;
+      choose.setAttribute('aria-expanded', String(!picker.hidden));
+      if (!picker.hidden) picker.querySelector('select').focus();
+    });
+    picker.querySelector('select').addEventListener('change', event => {
+      if (!event.target.value) return;
+      row.querySelector('[name=player]').value = event.target.value;
+      picker.hidden = true;
+      choose.setAttribute('aria-expanded', 'false');
+    });
+    row.querySelector('.records-remove').addEventListener('click', () => { row.remove(); element('addRecordPlayer').disabled = false; });
     rows.appendChild(row);
     element('addRecordPlayer').disabled = rows.children.length >= 10;
   }
@@ -239,12 +257,29 @@ window.GoA = window.GoA || {};
   ['history', 'stats'].forEach(tab => element(tab + 'Tab').addEventListener('click', () => {
     ['history', 'stats'].forEach(name => { element(name + 'Tab').setAttribute('aria-selected', String(name === tab)); element(name === 'history' ? 'recordsHistory' : 'recordsStats').hidden = name !== tab; });
   }));
-  element('showGameForm').addEventListener('click', () => {
+  function showGameForm(game) {
+    editingGameId = game ? game.id : null;
     element('recordGameForm').reset();
     element('recordPlayers').innerHTML = '';
-    addPlayer('blue');
-    addPlayer('orange');
+    element('addRecordPlayer').disabled = false;
+    element('gameFormKicker').textContent = game ? 'EDIT MATCH' : 'NEW MATCH';
+    element('gameFormTitle').textContent = game ? 'Edit game' : 'Record a game';
+    if (game) {
+      element('recordGameForm').elements.winner.value = game.winner;
+      element('recordGameForm').elements.winType.value = game.winType;
+      game.players.forEach(player => addPlayer(player.team, player));
+    } else {
+      addPlayer('blue');
+      addPlayer('orange');
+    }
     selectView('form');
+  }
+  element('showGameForm').addEventListener('click', () => showGameForm(null));
+  element('recordsHistory').addEventListener('click', event => {
+    const button = event.target.closest('[data-edit-game]');
+    if (!button) return;
+    const game = group.games.find(item => item.id === button.dataset.editGame);
+    if (game) showGameForm(game);
   });
   element('cancelGame').addEventListener('click', () => selectView('group'));
   element('addRecordPlayer').addEventListener('click', () => addPlayer('blue'));
@@ -260,8 +295,10 @@ window.GoA = window.GoA || {};
     button.disabled = true;
     status('Saving game...');
     try {
-      const saved = await request('/api/groups/' + encodeURIComponent(group.code) + '/games', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ winner: form.elements.winner.value, winType: form.elements.winType.value, players }) });
-      group.games.unshift(saved);
+      const path = '/api/groups/' + encodeURIComponent(group.code) + '/games' + (editingGameId !== null ? '/' + encodeURIComponent(editingGameId) : '');
+      const saved = await request(path, { method: editingGameId !== null ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ winner: form.elements.winner.value, winType: form.elements.winType.value, players }) });
+      if (editingGameId !== null) group.games = group.games.map(game => game.id === editingGameId ? saved : game);
+      else group.games.unshift(saved);
       renderGroup();
       selectView('group');
       await openGroup(group.code);
