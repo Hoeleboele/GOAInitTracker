@@ -23,10 +23,10 @@ const ORIGIN = process.env.ORIGIN || 'https://hoeleboele.github.io';
 app.use(cors({ origin: ORIGIN, credentials: true }));
 app.use(express.json({ limit: '32kb' }));
 
-const groupCodePattern = /^[A-HJ-NP-Z2-9]{8}$/;
+const groupCodePattern = /^[A-Z2-9]{8}$/;
 
 function makeGroupCode() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789';
   return Array.from(crypto.randomBytes(8), byte => alphabet[byte % alphabet.length]).join('');
 }
 
@@ -35,12 +35,12 @@ app.post('/api/groups', async (req, res) => {
   try {
     const requestedCode = req.body && req.body.code;
     if (requestedCode !== undefined && typeof requestedCode !== 'string') {
-      return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding I, O, 0 and 1.' });
+      return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding 0 and 1.' });
     }
     const customCode = typeof requestedCode === 'string' ? requestedCode.trim().toUpperCase() : '';
     if (customCode) {
       if (!groupCodePattern.test(customCode)) {
-        return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding I, O, 0 and 1.' });
+        return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding 0 and 1.' });
       }
       try {
         await db.collection('recordGroups').doc(customCode).create({ createdAt: new Date().toISOString() });

@@ -84,10 +84,10 @@ test('creates a group with a custom code', async ({ page }) => {
   });
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.click('#btnRecords');
-  await page.fill('#createGroupCodeInput', 'mystery2');
+  await page.fill('#createGroupCodeInput', 'iogames2');
   await page.click('#createGroup');
-  await expect(page.locator('#recordsCode')).toHaveText('MYSTERY2');
-  expect(submittedCode).toBe('MYSTERY2');
+  await expect(page.locator('#recordsCode')).toHaveText('IOGAMES2');
+  expect(submittedCode).toBe('IOGAMES2');
 });
 
 test('shows when a custom group code is already in use', async ({ page }) => {
