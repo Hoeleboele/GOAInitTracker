@@ -184,6 +184,98 @@ test('group games and player statistics are shared across devices', async ({ bro
   await Promise.all(contexts.map(context => context.close()));
 });
 
+test('player dashboard derives group results and opens matches from history', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let games = ['blue', 'blue', 'orange', 'blue', 'orange', 'orange'].map((winner, index) => ({
+    id: 'game-' + index,
+    createdAt: '2026-06-0' + (6 - index) + 'T12:00:00.000Z',
+    winner,
+    winType: index === 0 ? 'push' : 'kills',
+    players: [
+      { name: index === 0 ? 'AL ICE' : 'Alice', champion: index < 4 ? 'arien' : 'brogan', team: 'blue' },
+      { name: 'Bob', champion: 'bain', team: 'orange' },
+      { name: 'Carol', champion: 'cutter', team: 'blue' },
+    ],
+  }));
+  await page.route('**/api/groups**', route => {
+    if (new URL(route.request().url()).pathname.endsWith('/players')) {
+      return route.fulfill({ json: { playerNames: ['Alice'], added: true } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('alice');
+  const dashboard = page.locator('#recordsDashboardContent');
+  await expect(dashboard.locator('.records-summary-card strong')).toHaveText(['6', '3', '50%', '2 wins']);
+  await expect(dashboard.locator('.records-form-result')).toHaveText(['W', 'W', 'L', 'W', 'L']);
+  await expect(dashboard).toContainText('Most played: Arien (4 games)');
+  await expect(dashboard.locator('.records-champion-total', { hasText: 'Arien' })).toContainText('3 wins / 4 games');
+  await expect(dashboard.locator('.records-champion-total', { hasText: 'Arien' })).toContainText('75%');
+  await expect(dashboard.locator('.records-dashboard-row', { hasText: 'Bob' })).toContainText('3 wins / 6 games (50%)');
+  await expect(dashboard).toContainText('Carol — 6 games together');
+  await expect(dashboard.locator('[data-dashboard-game]')).toHaveCount(5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.selectOption('#dashboardPlayer', 'bob');
+  await expect(dashboard.locator('.records-summary-card strong')).toHaveText(['6', '3', '50%', '2 losses']);
+  await expect(dashboard).toContainText('No teammates yet.');
+  games = games.map((game, index) => index === 0 ? { ...game, winner: 'orange' } : game);
+  await page.click('#refreshRecords');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('bob');
+  await expect(dashboard.locator('.records-summary-card strong')).toHaveText(['6', '4', '67%', '1 win']);
+
+  await page.click('#historyTab');
+  await page.fill('#historyPlayerFilter', 'not found');
+  await expect(page.locator('#recordsHistory')).toContainText('No matching games');
+  await page.click('#dashboardTab');
+  await dashboard.locator('[data-dashboard-game="game-0"]').click();
+  await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#historyPlayerFilter')).toHaveValue('');
+  await expect(page.locator('.records-match[data-game-id="game-0"]')).toBeFocused();
+
+  await page.selectOption('#historyWinnerFilter', 'blue');
+  await page.click('#dashboardTab');
+  await page.selectOption('#dashboardPlayer', '');
+  await expect(dashboard).toContainText('Select a recorded player');
+  games = [];
+  await page.click('#refreshRecords');
+  await expect(dashboard).toContainText('No player games yet');
+});
+
+test('dashboard asks for a player when the main-menu name has no games', async ({ page }) => {
+  let games = [];
+  await page.route('**/api/groups**', route => {
+    if (new URL(route.request().url()).pathname.endsWith('/players')) {
+      return route.fulfill({ json: { playerNames: ['Host'], added: true } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', games } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+  await expect(page.locator('#recordsDashboardContent')).toContainText('No player games yet');
+  games = [{
+    id: 'one', createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills',
+    players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Host', champion: 'bain', team: 'orange' }],
+  }];
+  await page.click('#refreshRecords');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('host');
+  games[0].players[1].name = 'Bob';
+  await page.click('#refreshRecords');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('');
+  await expect(page.locator('#recordsDashboardContent')).toContainText('Choose a player');
+  await page.selectOption('#dashboardPlayer', 'alice');
+  await expect(page.locator('#recordsDashboardContent')).toContainText('1 win');
+});
+
 test('records script URL matches its content', () => {
   const root = path.join(__dirname, '..');
   const script = fs.readFileSync(path.join(root, 'js', 'records.js'), 'utf8').replace(/\r\n/g, '\n');

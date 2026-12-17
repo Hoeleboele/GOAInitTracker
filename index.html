@@ -280,6 +280,7 @@
         </div>
         <div class="records-tabs" role="tablist" aria-label="Group records">
           <button type="button" id="historyTab" role="tab" aria-selected="true">Match history</button>
+          <button type="button" id="dashboardTab" role="tab" aria-selected="false">My dashboard</button>
           <button type="button" id="statsTab" role="tab" aria-selected="false">Player stats</button>
           <button type="button" id="championsTab" role="tab" aria-selected="false">Champion stats</button>
           <button type="button" id="refreshRecords" class="records-refresh">Refresh</button>
@@ -293,6 +294,10 @@
             <button type="button" id="clearHistoryFilters" class="btn btn-sm btn-ghost" disabled>Clear filters</button>
           </div>
           <div id="recordsHistoryResults"></div>
+        </div>
+        <div id="recordsDashboard" hidden>
+          <div class="records-dashboard-controls"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label></div>
+          <div id="recordsDashboardContent"></div>
         </div>
         <div id="recordsStats" hidden>
           <div class="records-standings-controls"><label>Sort players<select id="playerStatsSort"><option value="winRate">Win rate</option><option value="wins">Most wins</option><option value="games">Most games</option><option value="name">Name</option></select></label></div>
@@ -339,6 +344,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=424510f90a62"></script>
+  <script src="js/records.js?v=0d60b847c4fa"></script>
 </body>
 </html>

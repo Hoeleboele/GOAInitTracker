@@ -131,6 +131,21 @@ input  { font-family: inherit; outline: none; }
 .records-tabs button { padding: 14px 0; background: none; color: var(--muted); font-size: 14px; font-weight: 700; border-bottom: 2px solid transparent; }
 .records-tabs button[aria-selected=true] { border-color: var(--crystal); color: var(--text); }
 .records-tabs .records-refresh { margin-left: auto; }
+.records-dashboard-controls { margin: 20px 0; max-width: 320px; }
+.records-dashboard-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.records-dashboard-summary { margin-top: 20px; }
+.records-dashboard-section { margin: 28px 0; }
+.records-dashboard-section h3 { font-size: 16px; }
+.records-dashboard-hint { color: var(--muted); font-size: 12px; }
+.records-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.records-form-result { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid; border-radius: 6px; font-weight: 800; }
+.records-form-result.win { color: var(--crystal-lt); border-color: var(--crystal); }
+.records-form-result.loss { color: var(--orange-lt); border-color: var(--orange-lt); }
+.records-dashboard-row, .records-dashboard-game { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line-warm); font-size: 13px; }
+.records-dashboard-row span, .records-dashboard-game time { color: var(--muted); }
+.records-dashboard-game { width: 100%; background: transparent; color: var(--text); text-align: left; }
+.records-dashboard-game > span:last-child { color: var(--crystal-lt); }
+.records-match:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-history-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin: 20px 0; }
 .records-history-filters label, .records-standings-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-history-filters input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
@@ -198,6 +213,7 @@ input  { font-family: inherit; outline: none; }
   .records-summary-card { padding: 12px; }
   .records-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-history-filters button { grid-column: 1 / -1; }
+  .records-dashboard-game { flex-wrap: wrap; }
   .records-match-teams { grid-template-columns: 1fr; }
   .records-match-team + .records-match-team { border-left: 0; border-top: 1px solid var(--line-warm); }
   .records-result-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
