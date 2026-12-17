@@ -288,6 +288,7 @@ test('downloads a fresh backup and restores it only after confirmation', async (
     const pathname = new URL(request.url()).pathname;
     if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames, added: false } });
     if (pathname.endsWith('/backup')) {
+      if (request.method() === 'GET') return route.fulfill({ json: { format: 'goa-group-backup', version: 1, games, playerNames } });
       restores++;
       const backup = request.postDataJSON();
       games = backup.games;
@@ -329,6 +330,49 @@ test('downloads a fresh backup and restores it only after confirmation', async (
   await expect(page.locator('#recordsTotalGames')).toHaveText('1');
   await expect(page.locator('#recordsHistory')).toContainText('Alice');
   expect(restores).toBe(1);
+});
+
+test('backup export and import enforce the 1,000-game limit without truncating', async ({ page }) => {
+  const game = { id: '0', createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills', players: [
+    { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
+  ] };
+  const backup = { format: 'goa-group-backup', version: 1, playerNames: ['Alice'], games: Array.from({ length: 1000 }, (_, index) => ({ ...game, id: String(index) })) };
+  let tooMany = false;
+  let puts = 0;
+  await page.route('**/api/groups**', route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Host'], added: true } });
+    if (pathname.endsWith('/backup')) {
+      if (request.method() === 'PUT') { puts++; return route.fulfill({ json: {} }); }
+      if (tooMany) return route.fulfill({ status: 400, json: { error: 'Backups cannot contain more than 1,000 games.' } });
+      return route.fulfill({ json: backup });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', games: [], playerNames: ['Host'] } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Host');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.locator('.records-backup summary').click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.click('#exportGroupBackup');
+  const downloaded = JSON.parse(fs.readFileSync(await (await downloadPromise).path(), 'utf8'));
+  expect(downloaded.games).toHaveLength(1000);
+  let extraDownloads = 0;
+  page.on('download', () => { extraDownloads++; });
+  tooMany = true;
+  await page.click('#exportGroupBackup');
+  await expect(page.locator('#recordsStatus')).toContainText('1,000 games');
+  expect(extraDownloads).toBe(0);
+  await page.locator('#importGroupBackup').setInputFiles({
+    name: 'too-many.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...backup, games: [...backup.games, { ...game, id: '1000' }] })),
+  });
+  await page.click('#restoreGroupBackup');
+  await expect(page.locator('#recordsStatus')).toContainText('1,000 games');
+  expect(puts).toBe(0);
 });
 
 test('records script URL matches its content', () => {

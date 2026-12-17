@@ -168,7 +168,7 @@ test('creator permissions protect roster management and removal preserves games'
     expect((await call('/ABCDEFGH/backup', { ...backup, games: [{ ...backup.games[0], players: [] }] }, {}, 'PUT')).status).toBe(400);
     expect(JSON.stringify({ documents: documents.get('ABCDEFGH'), games: games.get('ABCDEFGH') })).toBe(before);
     expect((await call('/MISSING2/backup', backup, {}, 'PUT')).status).toBe(404);
-    const tooMany = { ...backup, games: Array.from({ length: 500 }, (_, index) => ({ ...backup.games[0], id: String(index) })) };
+    const tooMany = { ...backup, games: Array.from({ length: 1001 }, (_, index) => ({ ...backup.games[0], id: String(index) })) };
     expect((await call('/ABCDEFGH/backup', tooMany, {}, 'PUT')).status).toBe(400);
     expect(JSON.stringify({ documents: documents.get('ABCDEFGH'), games: games.get('ABCDEFGH') })).toBe(before);
     await call('/ABCDEFGH/games', { winner: 'orange', winType: 'push', players: backup.games[0].players });
@@ -182,6 +182,29 @@ test('creator permissions protect roster management and removal preserves games'
     expect(documents.get('ABCDEFGH').creatorNames).toEqual(creatorNames);
     expect((await call('/ABCDEFGH/backup', { ...backup, playerNames: [], games: [] }, {}, 'PUT')).status).toBe(200);
     expect((await call('/ABCDEFGH')).data.games).toEqual([]);
+    const thousand = { ...backup, games: Array.from({ length: 1000 }, (_, index) => ({ ...backup.games[0], id: String(index) })) };
+    const existing = [];
+    for (let index = 1000; index < 2000; index++) existing[index] = backup.games[0];
+    games.set('ABCDEFGH', existing);
+    const largeRestore = await call('/ABCDEFGH/backup', thousand, {}, 'PUT');
+    expect(largeRestore.status).toBe(200);
+    expect(largeRestore.data.games).toHaveLength(1000);
+    const exported = await call('/ABCDEFGH/backup');
+    expect(exported.status).toBe(200);
+    expect(exported.data).toEqual(thousand);
+    expect((await call('/ABCDEFGH')).data.games).toHaveLength(1000);
+    games.get('ABCDEFGH')[2000] = backup.games[0];
+    const rejectedExport = await call('/ABCDEFGH/backup');
+    expect(rejectedExport.status).toBe(400);
+    expect(rejectedExport.data.error).toContain('1,000 games');
+    expect((await call('/ABCDEFGH')).data.games).toHaveLength(1001);
+    const largeChampion = 'a'.repeat(900000);
+    games.set('ABCDEFGH', Array.from({ length: 12 }, () => ({
+      ...backup.games[0], players: [{ name: 'Alice', champion: largeChampion, team: 'blue' }, backup.games[0].players[1]],
+    })));
+    const oversizedExport = await call('/ABCDEFGH/backup');
+    expect(oversizedExport.status).toBe(400);
+    expect(oversizedExport.data.error).toContain('10 MB');
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }

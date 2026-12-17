@@ -428,15 +428,8 @@ window.GoA = window.GoA || {};
     button.disabled = true;
     status('Preparing backup...');
     try {
-      const current = await request('/api/groups/' + encodeURIComponent(code));
-      const backup = {
-        format: 'goa-group-backup', version: 1, playerNames: current.playerNames,
-        games: current.games.map(game => ({
-          id: game.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
-          players: game.players.map(player => ({ name: player.name, champion: player.champion, team: player.team })),
-        })),
-      };
-      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
+      const backup = await request('/api/groups/' + encodeURIComponent(code) + '/backup');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
       link.download = 'goa-group-' + code + '-backup.json';
@@ -461,6 +454,7 @@ window.GoA = window.GoA || {};
       status('Invalid or unsupported group backup.', true);
       return;
     }
+    if (backup.games.length > 1000) { status('Backups cannot contain more than 1,000 games.', true); return; }
     if (group !== target) { status('The group changed. Choose the backup again.', true); return; }
     if (!window.confirm('Replace all games and player names in group ' + target.code + ' with ' + backup.games.length + ' games and ' + backup.playerNames.length + ' player names from this backup? This cannot be undone.')) return;
     button.disabled = true;

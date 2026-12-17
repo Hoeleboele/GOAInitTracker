@@ -25,6 +25,8 @@ app.use('/api/groups/:code/backup', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '32kb' }));
 
 const groupCodePattern = /^[A-Z2-9]{8}$/;
+const maxBackupGames = 1000;
+const maxBackupBytes = 10 * 1024 * 1024;
 
 function formatGroupPlayerName(value) {
   return value.replace(/\s+/g, '').replace(/^./u, first => first.toUpperCase());
@@ -198,17 +200,14 @@ function validRecordedPlayers(players) {
     new Set(players.map(player => player.champion)).size === players.length;
 }
 
-app.put('/api/groups/:code/backup', async (req, res) => {
-  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
-  const code = req.params.code.toUpperCase();
-  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
-  const backup = req.body;
+function validateGroupBackup(backup) {
   if (!backup || backup.format !== 'goa-group-backup' || backup.version !== 1 ||
       !Array.isArray(backup.playerNames) || !Array.isArray(backup.games) ||
       backup.playerNames.some(name => !normalizeGroupPlayerName(name)) ||
       new Set(backup.playerNames.map(name => normalizeGroupPlayerName(name).toLowerCase())).size !== backup.playerNames.length) {
-    return res.status(400).json({ error: 'Invalid or unsupported group backup.' });
+    return 'Invalid or unsupported group backup.';
   }
+  if (backup.games.length > maxBackupGames) return 'Backups cannot contain more than 1,000 games.';
   const ids = new Set();
   for (const game of backup.games) {
     if (!game || typeof game.id !== 'string' || !game.id || game.id.includes('/') || game.id === '.' || game.id === '..' ||
@@ -216,10 +215,57 @@ app.put('/api/groups/:code/backup', async (req, res) => {
         typeof game.createdAt !== 'string' || !Number.isFinite(Date.parse(game.createdAt)) ||
         !['blue', 'orange'].includes(game.winner) || !['kills', 'push', 'end-game-push'].includes(game.winType) ||
         !validRecordedPlayers(game.players)) {
-      return res.status(400).json({ error: 'Invalid game in group backup.' });
+      return 'Invalid game in group backup.';
     }
     ids.add(game.id);
   }
+  if (Buffer.byteLength(JSON.stringify(backup), 'utf8') > maxBackupBytes) return 'Backup files must be 10 MB or smaller.';
+  return null;
+}
+
+app.get('/api/groups/:code/backup', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const backup = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return null;
+      const games = await transaction.get(group.collection('games'));
+      return {
+        format: 'goa-group-backup', version: 1, playerNames: groupPlayerNames(snapshot.get('playerNames')),
+        games: games.docs.map(doc => {
+          const game = doc.data();
+          return {
+            id: doc.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
+            players: Array.isArray(game.players) ? game.players.map(player => player && ({
+              name: typeof player.name === 'string' ? formatGroupPlayerName(player.name) : player.name,
+              champion: player.champion, team: player.team,
+            })) : game.players,
+          };
+        }),
+      };
+    });
+    if (!backup) return res.status(404).json({ error: 'Group not found.' });
+    const validationError = validateGroupBackup(backup);
+    if (validationError) return res.status(400).json({ error: 'Cannot export this group: ' + validationError });
+    backup.games.sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
+    return res.json(backup);
+  } catch (error) {
+    console.error('Group backup failed:', error);
+    return res.status(500).json({ error: 'Could not create group backup. Please try again.' });
+  }
+});
+
+app.put('/api/groups/:code/backup', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const backup = req.body;
+  const validationError = validateGroupBackup(backup);
+  if (validationError) return res.status(400).json({ error: validationError });
+  const ids = new Set(backup.games.map(game => game.id));
   const playerNames = backup.playerNames.map(normalizeGroupPlayerName);
   const games = backup.games.map(game => ({
     id: game.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
@@ -233,14 +279,12 @@ app.put('/api/groups/:code/backup', async (req, res) => {
       if (!snapshot.exists) return 'missing';
       const existing = await transaction.get(gameCollection);
       const obsolete = existing.docs.filter(doc => !ids.has(doc.id));
-      if (games.length + obsolete.length + 1 > 500) return 'too-large';
       obsolete.forEach(doc => transaction.delete(doc.ref));
       games.forEach(({ id, ...game }) => transaction.set(gameCollection.doc(id), game));
       transaction.update(group, { playerNames });
       return 'restored';
     });
     if (result === 'missing') return res.status(404).json({ error: 'Group not found.' });
-    if (result === 'too-large') return res.status(400).json({ error: 'This backup is too large to restore safely in one transaction.' });
     games.sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
     return res.json({ playerNames, games });
   } catch (error) {
