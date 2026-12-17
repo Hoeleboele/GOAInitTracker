@@ -130,7 +130,7 @@ window.GoA = window.GoA || {};
     results.innerHTML = '<div class="records-list-heading"><span>RECENT MATCHES</span><span class="records-count">Showing ' + filteredGames.length + ' of ' + games.length + '</span></div>' + filteredGames.map(game => {
       const date = new Date(game.createdAt);
       const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-      return '<article class="records-match" data-game-id="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time datetime="' + escape(game.createdAt) + '">' + escape(dateLabel) + '</time>' + (group.spectator ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button>') + '</div><div class="records-match-teams">' + teamsForGame(game) + '</div></article>';
+      return '<article class="records-match" data-game-id="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time datetime="' + escape(game.createdAt) + '">' + escape(dateLabel) + '</time>' + (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div>') + '</div><div class="records-match-teams">' + teamsForGame(game) + '</div></article>';
     }).join('');
   }
 
@@ -588,18 +588,20 @@ window.GoA = window.GoA || {};
   element('clearHistoryFilters').addEventListener('click', () => { resetHistoryFilters(); renderHistory(); });
   element('playerStatsSort').addEventListener('change', renderGroup);
   element('championStatsSort').addEventListener('change', renderGroup);
-  function showGameForm(game) {
+  function showGameForm(game, copy = false) {
     if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
-    editingGameId = game ? game.id : null;
+    editingGameId = game && !copy ? game.id : null;
     element('recordGameForm').reset();
     element('recordPlayers').innerHTML = '';
-    element('recordGameDate').value = game ? gameDateValue(game.createdAt) : localDateValue();
+    element('recordGameDate').value = game && !copy ? gameDateValue(game.createdAt) : localDateValue();
     element('copyLastLineup').hidden = !!game || !group.games.length;
-    element('gameFormKicker').textContent = game ? 'EDIT MATCH' : 'NEW MATCH';
-    element('gameFormTitle').textContent = game ? 'Edit game' : 'Record a game';
+    element('gameFormKicker').textContent = game && !copy ? 'EDIT MATCH' : 'NEW MATCH';
+    element('gameFormTitle').textContent = game && !copy ? 'Edit game' : 'Record a game';
     if (game) {
-      element('recordGameForm').elements.winner.value = game.winner;
-      element('recordGameForm').elements.winType.value = game.winType;
+      if (!copy) {
+        element('recordGameForm').elements.winner.value = game.winner;
+        element('recordGameForm').elements.winType.value = game.winType;
+      }
       game.players.forEach(player => addPlayer(player.team, player));
     } else {
       addPlayer('blue');
@@ -619,10 +621,11 @@ window.GoA = window.GoA || {};
     updateAddPlayerButton();
   });
   element('recordsHistory').addEventListener('click', event => {
-    const button = event.target.closest('[data-edit-game]');
+    const button = event.target.closest('[data-copy-game], [data-edit-game]');
     if (!button) return;
-    const game = group.games.find(item => item.id === button.dataset.editGame);
-    if (game) showGameForm(game);
+    const gameId = button.dataset.copyGame || button.dataset.editGame;
+    const game = group.games.find(item => item.id === gameId);
+    if (game) showGameForm(game, button.hasAttribute('data-copy-game'));
   });
   element('cancelGame').addEventListener('click', () => selectView('group'));
   element('addRecordPlayer').addEventListener('click', () => {

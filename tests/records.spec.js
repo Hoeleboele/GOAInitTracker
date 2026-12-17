@@ -705,6 +705,68 @@ test('match dates can be changed and history shows the weekday', async ({ page }
   expect(game.createdAt).toBe('2026-07-03T12:00:00.000Z');
 });
 
+test("copying a match creates a new game with its lineup and today's date", async ({ page }) => {
+  const game = {
+    id: 'original',
+    createdAt: '2026-06-29T12:00:00.000Z',
+    winner: 'blue',
+    winType: 'kills',
+    players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' },
+      { name: 'Bob', champion: 'bain', team: 'blue' },
+      { name: 'Carol', champion: 'brogan', team: 'orange' },
+      { name: 'Diane', champion: 'cutter', team: 'orange' },
+    ],
+  };
+  let createdGame;
+  await page.route('**/api/groups**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/players')) {
+      return route.fulfill({ json: { playerNames: ['Alice', 'Bob', 'Carol', 'Diane'], added: false } });
+    }
+    if (request.method() === 'POST' && url.pathname.endsWith('/games')) {
+      const { playedOn, ...data } = request.postDataJSON();
+      createdGame = { ...data, id: 'copy', createdAt: playedOn + 'T12:00:00.000Z' };
+      return route.fulfill({ status: 201, json: createdGame });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Bob', 'Carol', 'Diane'], games: createdGame ? [createdGame, game] : [game] } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('button:has-text("Open group")');
+
+  const today = await page.evaluate(() => {
+    const date = new Date();
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+  });
+  await page.getByRole('button', { name: 'Copy game' }).click();
+  await expect(page.locator('#gameFormTitle')).toHaveText('Record a game');
+  await expect(page.locator('#recordGameDate')).toHaveValue(today);
+  await expect(page.locator('[name=winner]')).toHaveValue('');
+  await expect(page.locator('[name=winType]')).toHaveValue('');
+  const rows = page.locator('.records-player-row');
+  await expect(rows).toHaveCount(4);
+  for (let index = 0; index < game.players.length; index++) {
+    await expect(rows.nth(index).locator('[name=player]')).toHaveValue(game.players[index].name);
+    await expect(rows.nth(index).locator('[name=champion]')).toHaveValue(game.players[index].champion);
+    await expect(rows.nth(index).locator('[name=team]')).toHaveValue(game.players[index].team);
+  }
+
+  await page.selectOption('[name=winner]', 'orange');
+  await page.selectOption('[name=winType]', 'push');
+  await page.click('button:has-text("Save game")');
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(2);
+  expect(createdGame).toMatchObject({
+    winner: 'orange',
+    winType: 'push',
+    players: game.players,
+    createdAt: today + 'T12:00:00.000Z',
+  });
+});
+
 test('group controls stay compact and usable on desktop and mobile', async ({ page }) => {
   await page.route('**/api/groups**', async route => {
     if (new URL(route.request().url()).pathname.endsWith('/players')) {
@@ -892,6 +954,7 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await expect(page.locator('#recordsHistory')).toContainText('Alice');
   await expect(page.locator('#showGameForm')).toBeHidden();
   await expect(page.locator('[data-edit-game]')).toHaveCount(0);
+  await expect(page.locator('[data-copy-game]')).toHaveCount(0);
   await page.click('#recordsRosterToggle');
   await expect(page.locator('#recordsRoster')).toContainText('Alice');
   await expect(page.locator('#recordsRoster button')).toHaveCount(0);

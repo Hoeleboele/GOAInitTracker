@@ -191,7 +191,7 @@ input  { font-family: inherit; outline: none; }
 .records-match-meta { padding: 12px 16px; border-bottom: 1px solid var(--line-warm); font-size: 12px; font-weight: 700; color: var(--scroll-lt); }
 .records-match-meta time { color: var(--muted); font-weight: 400; }
 .records-match-meta { flex-wrap: wrap; }
-.records-match-meta button { margin-left: auto; }
+.records-match-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .records-match-teams { display: grid; grid-template-columns: 1fr 1fr; }
 .records-match-team { padding: 16px; min-width: 0; }
 .records-match-team + .records-match-team { border-left: 1px solid var(--line-warm); }
