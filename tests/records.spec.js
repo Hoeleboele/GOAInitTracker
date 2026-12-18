@@ -917,7 +917,7 @@ test('dashboard champion preferences persist and only the named player can edit 
       const { name } = request.postDataJSON();
       expect(name).toBe('Alice');
       const preference = request.postDataJSON();
-      preferences = preference.champion || preference.title || preference.accent !== 'auto' ||
+      preferences = preference.champion || preference.accent !== 'auto' ||
         Object.values(preference.lineup).some(Boolean) ? [preference] : [];
       return route.fulfill({ json: { preference } });
     }
@@ -940,8 +940,8 @@ test('dashboard champion preferences persist and only the named player can edit 
     const settingsButton = page.getByRole('button', { name: 'Dashboard settings' });
     const settings = page.getByRole('dialog', { name: 'Dashboard settings' });
     const champion = settings.getByLabel('Dashboard champion');
-    const title = settings.getByLabel('Player title');
     const accent = settings.getByLabel('Card accent');
+    await expect(settings.getByLabel('Player title')).toHaveCount(0);
     await expect(settings).toBeHidden();
     await expect(page.locator('.records-dashboard-rating').getByLabel('Dashboard champion')).toHaveCount(0);
     await settingsButton.click();
@@ -953,8 +953,6 @@ test('dashboard champion preferences persist and only the named player can edit 
     await expect(settings).toBeVisible();
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
     await expect(backdrop).toHaveAttribute('src', 'avatars_full/brogan.webp');
-    await title.selectOption('tactician');
-    await expect(page.locator('.records-dashboard-player-title')).toHaveText('Tactician');
     await accent.selectOption('violet');
     await expect(page.locator('.records-dashboard-rating')).toHaveCSS('--dashboard-accent', '#a78bfa');
     await settings.getByLabel('Main').selectOption('arien');
@@ -972,7 +970,6 @@ test('dashboard champion preferences persist and only the named player can edit 
     games.forEach(game => { game.players[0].champion = 'cutter'; });
     await page.click('#refreshRecords');
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
-    await expect(page.locator('.records-dashboard-player-title')).toHaveText('Tactician');
     await expect(page.locator('.records-dashboard-lineup li')).toHaveCount(3);
     await settingsButton.click();
     await expect(champion).toHaveValue('brogan');
@@ -986,7 +983,6 @@ test('dashboard champion preferences persist and only the named player can edit 
     const otherPage = await context.newPage();
     await openDashboard(otherPage, true);
     await expect(otherPage.locator('.records-dashboard-champion img')).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
-    await expect(otherPage.locator('.records-dashboard-player-title')).toHaveText('Tactician');
     await expect(otherPage.locator('.records-dashboard-lineup li')).toHaveCount(3);
     await expect(otherPage.getByRole('button', { name: 'Dashboard settings' })).toHaveCount(0);
     await otherPage.close();

@@ -166,7 +166,6 @@ input  { font-family: inherit; outline: none; }
 .records-dashboard-rating .records-rating { margin: 6px 0 0; }
 .records-dashboard-rating > div { min-width: 0; }
 .records-dashboard-player-name { margin: 0 0 2px; color: var(--text); font-size: 15px; font-weight: 700; }
-.records-dashboard-player-title { margin: 0 0 6px; color: var(--dashboard-accent); font-size: 12px; font-weight: 700; }
 .records-dashboard-champion { flex: 0 0 80px; margin: 0; text-align: center; }
 .records-dashboard-champion img { display: block; width: 80px; height: 80px; object-fit: contain; border-radius: 6px; }
 .records-dashboard-champion figcaption { margin-top: 6px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }

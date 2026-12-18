@@ -12,7 +12,6 @@ window.GoA = window.GoA || {};
   let dashboardTeammateSort = 'games';
   let dashboardView = 'overview';
   const dashboardViews = [['overview', 'Overview'], ['champions', 'Champions'], ['players', 'Players'], ['trends', 'Trends']];
-  const dashboardTitles = { tactician: 'Tactician', comeback: 'Comeback specialist', collector: 'Champion collector', 'team-player': 'Team player', rising: 'Rising challenger' };
   const dashboardAccents = { blue: '#60a5fa', teal: '#2dd4bf', violet: '#a78bfa', red: '#fb7185', gold: '#fbbf24' };
   const dashboardLineupSlots = [['main', 'Main'], ['backup', 'Backup'], ['learning', 'Learning']];
   let pendingRequest = null;
@@ -445,7 +444,6 @@ window.GoA = window.GoA || {};
     const eloScores = periodHistory.length ? [periodHistory[0].score - periodHistory[0].change, ...periodHistory.map(entry => entry.score)] : [];
     const preference = (group.dashboardPreferences || []).find(entry => playerKey(entry.name) === selectedPlayer);
     const preferredChampion = preference ? preference.champion : '';
-    const preferredTitle = preference ? preference.title || '' : '';
     const preferredAccent = preference ? preference.accent || 'auto' : 'auto';
     const preferredLineup = preference && preference.lineup ? preference.lineup : {};
     const featuredChampion = preferredChampion || mostPlayedChampion;
@@ -465,8 +463,6 @@ window.GoA = window.GoA || {};
         lineupSelect.value = preferredLineup[slot] || '';
         lineupSelect.disabled = false;
       });
-      element('dashboardTitle').value = preferredTitle;
-      element('dashboardTitle').disabled = false;
       element('dashboardAccent').value = preferredAccent;
       element('dashboardAccent').disabled = false;
     } else if (settings.open) settings.close();
@@ -480,7 +476,6 @@ window.GoA = window.GoA || {};
     content.innerHTML =
       '<div class="records-dashboard-rating' + (canCustomize ? ' has-settings' : '') + '" style="--dashboard-accent:' + escape(accent) + '">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + '<span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
       '<p class="records-dashboard-player-name">' + escape(names.get(selectedPlayer)) + '</p>' +
-      (dashboardTitles[preferredTitle] ? '<p class="records-dashboard-player-title">' + escape(dashboardTitles[preferredTitle]) + '</p>' : '') +
       '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
       '<p class="records-rating">Rating: <strong>Elo ' + rating.score + '</strong>' + (rating.games < 3 ? ' (Placement ' + rating.games + '/3)' : '') + '</p>' +
       (recentChanges.length ? '<p class="records-elo-delta"><span class="' + (lastChange < 0 ? 'loss' : 'win') + '">' + signed(lastChange) + '</span> last game' +
@@ -893,7 +888,7 @@ window.GoA = window.GoA || {};
     element('dashboardTeammateSort').focus();
   });
   element('dashboardSettings').addEventListener('change', async event => {
-    const settingIds = ['dashboardChampion', 'dashboardTitle', 'dashboardAccent',
+    const settingIds = ['dashboardChampion', 'dashboardAccent',
       ...dashboardLineupSlots.map(([slot]) => 'dashboard' + slot[0].toUpperCase() + slot.slice(1) + 'Champion')];
     if (!settingIds.includes(event.target.id)) return;
     const settingsStatus = message => { element('dashboardSettingsStatus').textContent = message; };
@@ -925,7 +920,6 @@ window.GoA = window.GoA || {};
         body: JSON.stringify({
           name,
           champion: element('dashboardChampion').value,
-          title: element('dashboardTitle').value,
           accent: element('dashboardAccent').value,
           lineup,
         }),
@@ -933,7 +927,7 @@ window.GoA = window.GoA || {};
       if (group && group.code === code) {
         group.dashboardPreferences = (group.dashboardPreferences || []).filter(entry => playerKey(entry.name) !== playerKey(name));
         const preference = result.preference;
-        if (preference.champion || preference.title || preference.accent !== 'auto' || Object.values(preference.lineup).some(Boolean)) {
+        if (preference.champion || preference.accent !== 'auto' || Object.values(preference.lineup).some(Boolean)) {
           group.dashboardPreferences.push(preference);
         }
         renderDashboard();
