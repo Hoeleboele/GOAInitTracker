@@ -134,6 +134,12 @@ test('creator permissions protect roster management and removal preserves games'
     const datedEdit = await call('/ABCDEFGH/games/0', { ...changed, playedOn: '2026-06-29' }, {}, 'PUT');
     expect(datedEdit.status).toBe(200);
     expect(datedEdit.data.createdAt).toBe('2026-06-29T12:00:00.000Z');
+    const orderEdit = await call('/ABCDEFGH/games/0', { ...changed, playedOn: '2026-06-29', dayNumber: 2 }, {}, 'PUT');
+    expect(orderEdit.data.dayNumber).toBe(2);
+    expect((await call('/ABCDEFGH')).data.games[0].dayNumber).toBe(2);
+    expect((await call('/ABCDEFGH/games/0', { ...changed, dayNumber: 1.5 }, {}, 'PUT')).status).toBe(400);
+    const clearedOrder = await call('/ABCDEFGH/games/0', { ...changed, dayNumber: null }, {}, 'PUT');
+    expect(clearedOrder.data.dayNumber).toBeNull();
     expect((await call('/ABCDEFGH/games/0', { ...changed, playedOn: '2026-02-30' }, {}, 'PUT')).status).toBe(400);
     expect((await call('/ABCDEFGH')).data.games[0].winner).toBe('orange');
     expect((await call('/ABCDEFGH')).data.games[0].createdAt).toBe('2026-06-29T12:00:00.000Z');
@@ -188,7 +194,7 @@ test('creator permissions protect roster management and removal preserves games'
 
     const backup = {
       format: 'goa-group-backup', version: 1, playerNames: ['Alice', 'Bob'],
-      games: [{ id: '0', createdAt: '2026-03-01T10:20:30.000Z', winner: 'blue', winType: 'kills', players: [
+      games: [{ id: '0', createdAt: '2026-03-01T10:20:30.000Z', dayNumber: 3, winner: 'blue', winType: 'kills', players: [
         { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
       ] }],
     };
@@ -196,6 +202,7 @@ test('creator permissions protect roster management and removal preserves games'
     expect((await call('/ABCDEFGH/backup', { ...backup, version: 2 }, {}, 'PUT')).status).toBe(400);
     expect((await call('/ABCDEFGH/backup', { ...backup, games: [backup.games[0], backup.games[0]] }, {}, 'PUT')).status).toBe(400);
     expect((await call('/ABCDEFGH/backup', { ...backup, games: [{ ...backup.games[0], createdAt: 'bad' }] }, {}, 'PUT')).status).toBe(400);
+    expect((await call('/ABCDEFGH/backup', { ...backup, games: [{ ...backup.games[0], dayNumber: 0 }] }, {}, 'PUT')).status).toBe(400);
     expect((await call('/ABCDEFGH/backup', { ...backup, games: [{ ...backup.games[0], players: [] }] }, {}, 'PUT')).status).toBe(400);
     expect(JSON.stringify({ documents: documents.get('ABCDEFGH'), games: games.get('ABCDEFGH') })).toBe(before);
     expect((await call('/MISSING2/backup', backup, {}, 'PUT')).status).toBe(404);

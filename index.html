@@ -320,7 +320,7 @@
           <div id="recordsHistoryResults"></div>
         </div>
         <div id="recordsDashboard" hidden>
-          <div class="records-dashboard-controls records-dashboard-filters"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label></div>
+          <div class="records-dashboard-controls records-dashboard-filters"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label><label>Time range<select id="dashboardRange"><option value="all">All time</option><option value="month">Last 30 days</option><option value="recent">Last 10 games</option></select></label></div>
           <div id="recordsDashboardContent"></div>
         </div>
         <div id="recordsStats" hidden>
@@ -339,6 +339,7 @@
             <label>Winning team<select name="winner" required><option value="">Select team</option><option value="blue">Blue</option><option value="orange">Orange</option></select></label>
             <label>Victory type<select name="winType" required><option value="">Select victory</option><option value="kills">Kills</option><option value="push">Push</option><option value="end-game-push">End game push</option></select></label>
             <label>Match date<input id="recordGameDate" name="playedOn" type="date" required /></label>
+            <label>Game of the day<input name="dayNumber" type="number" min="1" step="1" placeholder="Optional" aria-describedby="recordDayNumberHint" /><span id="recordDayNumberHint">1 = first, 2 = second, 3 = third</span></label>
           </div>
           <div class="records-section-head records-players-head"><div><h3>Players &amp; champions</h3></div><div class="records-player-actions"><button class="btn btn-sm btn-ghost" id="copyLastLineup" type="button" hidden>Copy last lineup</button><button class="btn btn-sm btn-secondary" id="addRecordPlayer" type="button">+ Add one to each team</button></div></div>
           <datalist id="recordPlayerNames"></datalist>
@@ -368,6 +369,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=d2b771dcd36c"></script>
+  <script src="js/records.js?v=40c19e3107d7"></script>
 </body>
 </html>

@@ -315,6 +315,8 @@ function validRecordedPlayers(players) {
     new Set(players.map(player => player.champion)).size === players.length;
 }
 
+const validDayNumber = value => value == null || (Number.isSafeInteger(value) && value >= 1);
+
 function validateGroupBackup(backup) {
   if (!backup || backup.format !== 'goa-group-backup' || backup.version !== 1 ||
       !Array.isArray(backup.playerNames) || !Array.isArray(backup.games) ||
@@ -329,7 +331,7 @@ function validateGroupBackup(backup) {
     if (!game || typeof game.id !== 'string' || !game.id || game.id.includes('/') || game.id === '.' || game.id === '..' ||
         /^__.*__$/.test(game.id) || Buffer.byteLength(game.id, 'utf8') > 1500 || ids.has(game.id) ||
         (game.season !== undefined && (!validSeason(game.season) || game.season > (backup.currentSeason ?? 1))) ||
-        typeof game.createdAt !== 'string' || !Number.isFinite(Date.parse(game.createdAt)) ||
+        typeof game.createdAt !== 'string' || !Number.isFinite(Date.parse(game.createdAt)) || !validDayNumber(game.dayNumber) ||
         !['blue', 'orange'].includes(game.winner) || !['kills', 'push', 'end-game-push'].includes(game.winType) ||
         !validRecordedPlayers(game.players)) {
       return 'Invalid game in group backup.';
@@ -357,6 +359,7 @@ app.get('/api/groups/:code/backup', async (req, res) => {
           return {
             id: doc.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
             ...(game.season !== undefined ? { season: game.season } : {}),
+            ...(game.dayNumber !== undefined ? { dayNumber: game.dayNumber } : {}),
             players: Array.isArray(game.players) ? game.players.map(player => player && ({
               name: typeof player.name === 'string' ? formatGroupPlayerName(player.name) : player.name,
               champion: player.champion, team: player.team,
@@ -388,6 +391,7 @@ app.put('/api/groups/:code/backup', async (req, res) => {
   const games = backup.games.map(game => ({
     id: game.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
     ...(game.season !== undefined ? { season: game.season } : {}),
+    ...(game.dayNumber !== undefined ? { dayNumber: game.dayNumber } : {}),
     players: game.players.map(player => ({ name: normalizeGroupPlayerName(player.name), champion: player.champion, team: player.team })),
   }));
   try {
@@ -426,18 +430,20 @@ async function saveRecordedGame(req, res) {
   if (req.params.gameId && (req.params.gameId.includes('/') || req.params.gameId === '.' || req.params.gameId === '..' || Buffer.byteLength(req.params.gameId, 'utf8') > 1500)) {
     return res.status(400).json({ error: 'Invalid game ID.' });
   }
-  const { winner, winType, players, playedOn } = req.body || {};
+  const { winner, winType, players, playedOn, dayNumber } = req.body || {};
   const playedOnTimestamp = new Date(playedOn + 'T00:00:00.000Z').getTime();
   const validPlayedOn = playedOn === undefined || typeof playedOn === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(playedOn) && Number.isFinite(playedOnTimestamp) &&
     new Date(playedOnTimestamp).toISOString().slice(0, 10) === playedOn;
   if (!validPlayedOn) return res.status(400).json({ error: 'Enter a valid match date.' });
+  if (!validDayNumber(dayNumber)) return res.status(400).json({ error: 'Enter a positive whole number for game of the day.' });
   if (!['blue', 'orange'].includes(winner) || !['kills', 'push', 'end-game-push'].includes(winType) || !validRecordedPlayers(players)) {
     return res.status(400).json({ error: 'Enter unique players and champions on both teams, a winner, and a win type.' });
   }
   try {
     const group = db.collection('recordGroups').doc(code);
     const game = { winner, winType, players: players.map(player => ({ name: normalizeGroupPlayerName(player.name), champion: player.champion, team: player.team })) };
+    if (dayNumber !== undefined) game.dayNumber = dayNumber;
     const playedAt = playedOn === undefined ? null : new Date(playedOn + 'T12:00:00.000Z').toISOString();
     if (req.params.gameId) {
       const doc = group.collection('games').doc(req.params.gameId);
@@ -446,9 +452,11 @@ async function saveRecordedGame(req, res) {
         if (!groupSnapshot.exists) return null;
         const gameSnapshot = await transaction.get(doc);
         if (!gameSnapshot.exists) return null;
-        const update = playedAt ? { ...game, createdAt: playedAt } : game;
+        const previous = gameSnapshot.data();
+        const dateChanged = playedAt && new Date(previous.createdAt).toISOString().slice(0, 10) !== playedOn;
+        const update = dateChanged ? { ...game, createdAt: playedAt } : game;
         transaction.update(doc, update);
-        return { id: doc.id, ...gameSnapshot.data(), ...update };
+        return { id: doc.id, ...previous, ...update };
       });
       if (!saved) return res.status(404).json({ error: 'Group or game not found.' });
       return res.json(saved);

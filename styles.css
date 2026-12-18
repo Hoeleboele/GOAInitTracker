@@ -143,7 +143,7 @@ input  { font-family: inherit; outline: none; }
 .records-tabs button[aria-selected=true] { border-color: var(--crystal); color: var(--text); }
 .records-tabs .records-refresh { margin-left: auto; }
 .records-dashboard-controls { margin: 20px 0; max-width: 320px; }
-.records-dashboard-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; max-width: 520px; }
+.records-dashboard-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; max-width: 640px; }
 .records-dashboard-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-dashboard-summary { margin-top: 20px; }
 .records-dashboard-section { margin: 28px 0; }
@@ -162,20 +162,29 @@ input  { font-family: inherit; outline: none; }
 .records-dashboard-champion figcaption { margin-top: 6px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .records-league { font-weight: 700; }
 .records-league--unranked { color: #c7c4bb; }
+.records-league--wood { color: #c79a67; }
+.records-league--iron { color: #adb5bd; }
 .records-league--bronze { color: #e5a078; }
 .records-league--silver { color: #c5d5e0; }
 .records-league--gold { color: #f3cf70; }
-.records-league--emerald { color: #72dc99; }
 .records-league--diamond { color: #9cddff; }
-.records-league--masters { color: #d7a4ff; }
+.records-league--emerald { color: #72dc99; }
+.records-league--master { color: #d7a4ff; }
 .records-league-badge { flex: 0 0 128px; width: 128px; height: 128px; background-image: url('EloBadges (2).png'); background-repeat: no-repeat; background-size: 270% 360%; }
 .records-league-badge--unranked { background-size: 360% 480%; background-position: 50% 0%; }
+.records-league-badge--wood, .records-league-badge--iron {
+  /* Zoom past the transparent padding without clipping the shield tips. */
+  background-size: auto 170%;
+  background-position: center;
+}
+.records-league-badge--wood { background-image: url('Wood.png'); }
+.records-league-badge--iron { background-image: url('Iron.png'); }
 .records-league-badge--bronze { background-position: 5.88% 21.63%; }
 .records-league-badge--silver { background-position: 94.12% 21.63%; }
 .records-league-badge--gold { background-position: 5.88% 58.29%; }
-.records-league-badge--emerald { background-position: 94.12% 58.29%; }
 .records-league-badge--diamond { background-position: 5.88% 97.95%; }
-.records-league-badge--masters { background-position: 94.12% 97.95%; }
+.records-league-badge--emerald { background-position: 94.12% 58.29%; }
+.records-league-badge--master { background-position: 94.12% 97.95%; }
 .records-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .records-form-result { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid; border-radius: 6px; font-weight: 800; }
 .records-form-result.win { color: var(--crystal-lt); border-color: var(--crystal); }
@@ -184,6 +193,15 @@ input  { font-family: inherit; outline: none; }
 .records-dashboard-row span, .records-dashboard-game time { color: var(--muted); }
 .records-dashboard-game { width: 100%; background: transparent; color: var(--text); text-align: left; }
 .records-dashboard-game > span:last-child { color: var(--crystal-lt); }
+.records-elo-delta { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.records-elo-delta .win { color: var(--crystal-lt); font-weight: 700; }
+.records-elo-delta .loss { color: var(--orange-lt); font-weight: 700; }
+.records-elo-chart { display: block; width: 100%; max-width: 640px; height: auto; margin-top: 8px; border: 1px solid var(--line-warm); border-radius: 6px; background: rgba(30,25,18,.45); }
+.records-elo-boundary line { stroke: currentColor; stroke-dasharray: 4 4; stroke-width: 1; opacity: .5; }
+.records-elo-boundary text { fill: currentColor; font-size: 10px; font-weight: 700; paint-order: stroke; stroke: rgba(20,17,12,.9); stroke-width: 3px; stroke-linejoin: round; }
+.records-elo-line { fill: none; stroke: var(--crystal-lt); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.records-elo-peak { fill: #f3cf70; stroke: rgba(0,0,0,.5); stroke-width: 1; }
+.records-elo-current { fill: var(--crystal-lt); }
 .records-match:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-history-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin: 20px 0; }
 .records-history-filters label, .records-standings-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
@@ -224,7 +242,7 @@ input  { font-family: inherit; outline: none; }
 .records-section-head { margin-bottom: 24px; }
 .records-section-head h2 { font-size: 24px; }
 .records-section-head h3 { font-size: 16px; }
-.records-result-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 820px; }
+.records-result-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; max-width: 820px; }
 .records-result-fields input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
 .records-players-head { margin: 36px 0 12px; }
 .records-player-row { display: grid; grid-template-columns: 1fr 1fr 140px 40px; gap: 12px; align-items: end; padding: 12px 0; border-top: 1px solid var(--line-warm); }

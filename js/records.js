@@ -117,10 +117,28 @@ window.GoA = window.GoA || {};
     return Number.isNaN(date.getTime()) ? localDateValue() : date.toISOString().slice(0, 10);
   }
 
+  const gameIdOrder = (first, second) => first.id < second.id ? -1 : first.id > second.id ? 1 : 0;
+
+  function compareGameOrder(first, second) {
+    const firstDate = new Date(first.createdAt);
+    const secondDate = new Date(second.createdAt);
+    const timestampOrder = firstDate - secondDate;
+    if (first.dayNumber == null && second.dayNumber == null) return timestampOrder;
+    if (firstDate.toISOString().slice(0, 10) !== secondDate.toISOString().slice(0, 10)) return timestampOrder;
+    return (first.dayNumber ?? Infinity) - (second.dayNumber ?? Infinity) || timestampOrder || gameIdOrder(first, second);
+  }
+
+  const newestFirst = (first, second) => compareGameOrder(second, first);
+
+  function dayGameLabel(number) {
+    const suffix = number % 100 >= 11 && number % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[number % 10] || 'th');
+    return number + suffix + ' game of the day';
+  }
+
   function renderHistory() {
     if (!group) return;
     const results = element('recordsHistoryResults');
-    const games = group.games;
+    const games = group.games.slice().sort(newestFirst);
     const playerQuery = element('historyPlayerFilter').value.trim().toLowerCase();
     const championFilter = element('historyChampionFilter').value;
     const winTypeFilter = element('historyWinTypeFilter').value;
@@ -145,7 +163,8 @@ window.GoA = window.GoA || {};
     results.innerHTML = '<div class="records-list-heading"><span>RECENT MATCHES</span><span class="records-count">Showing ' + filteredGames.length + ' of ' + games.length + '</span></div>' + filteredGames.map(game => {
       const date = new Date(game.createdAt);
       const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-      return '<article class="records-match" data-game-id="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time datetime="' + escape(game.createdAt) + '">' + escape(dateLabel) + '</time>' + (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div>') + '</div><div class="records-match-teams">' + teamsForGame(game) + '</div></article>';
+      const dateText = dateLabel + (game.dayNumber == null ? '' : ' · ' + dayGameLabel(game.dayNumber));
+      return '<article class="records-match" data-game-id="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time datetime="' + escape(game.createdAt) + '">' + escape(dateText) + '</time>' + (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div>') + '</div><div class="records-match-teams">' + teamsForGame(game) + '</div></article>';
     }).join('');
   }
 
@@ -155,7 +174,7 @@ window.GoA = window.GoA || {};
   const winRate = (wins, games) => Math.round(wins / games * 100) + '%';
   const currentSeason = () => group.currentSeason ?? 1;
   const seasonGames = season => group.games.filter(game => (game.season ?? 1) === season);
-  const startingRating = () => ({ score: 1000, games: 0 });
+  const startingRating = () => ({ score: 1000, games: 0, history: [] });
 
   function calculateRatings(games) {
     const ratings = new Map();
@@ -164,9 +183,7 @@ window.GoA = window.GoA || {};
       if (!ratings.has(key)) ratings.set(key, startingRating());
       return ratings.get(key);
     };
-    const ordered = games.slice().sort((first, second) =>
-      new Date(first.createdAt) - new Date(second.createdAt) ||
-      (first.id < second.id ? -1 : first.id > second.id ? 1 : 0));
+    const ordered = games.slice().sort((first, second) => compareGameOrder(first, second) || gameIdOrder(first, second));
     ordered.forEach(game => {
       const teams = { blue: [], orange: [] };
       game.players.forEach(player => teams[player.team].push(ratingFor(player.name)));
@@ -174,8 +191,10 @@ window.GoA = window.GoA || {};
       const blueExpected = 1 / (1 + Math.pow(10, (average('orange') - average('blue')) / 400));
       const amount = Math.max(1, Math.round(86 * (game.winner === 'blue' ? 1 - blueExpected : blueExpected)));
       ['blue', 'orange'].forEach(team => teams[team].forEach(rating => {
-        rating.score += team === game.winner ? amount : -amount;
+        const change = team === game.winner ? amount : -amount;
+        rating.score += change;
         rating.games++;
+        rating.history.push({ id: game.id, score: rating.score, change });
       }));
     });
     return ratings;
@@ -187,18 +206,50 @@ window.GoA = window.GoA || {};
 
   function leagueFor(rating) {
     if (rating.games < 3) return 'unranked';
-    if (rating.score < 900) return 'bronze';
-    if (rating.score < 1000) return 'silver';
-    if (rating.score < 1100) return 'gold';
-    if (rating.score < 1200) return 'emerald';
+    if (rating.score < 800) return 'wood';
+    if (rating.score < 900) return 'iron';
+    if (rating.score < 1000) return 'bronze';
+    if (rating.score < 1100) return 'silver';
+    if (rating.score < 1200) return 'gold';
     if (rating.score < 1300) return 'diamond';
-    return 'masters';
+    if (rating.score < 1400) return 'emerald';
+    return 'master';
   }
 
   const leagueName = league => league.charAt(0).toUpperCase() + league.slice(1);
+  const signed = value => (value > 0 ? '+' : value < 0 ? '−' : '±') + Math.abs(value);
 
-  function dashboardSection(title, body) {
-    return '<details class="records-dashboard-section" open><summary><h3>' + title + '</h3></summary>' + body + '</details>';
+  function eloChart(scores) {
+    const width = 400, height = 160, padX = 6, padY = 14;
+    let min = Math.min(...scores), max = Math.max(...scores);
+    if (max - min < 100) { const middle = (min + max) / 2; min = middle - 50; max = middle + 50; }
+    min -= 20; max += 20;
+    const x = index => padX + (scores.length === 1 ? (width - padX * 2) / 2 : index * (width - padX * 2) / (scores.length - 1));
+    const y = score => padY + (max - score) * (height - padY * 2) / (max - min);
+    const boundaryScores = [800, 900, 1000, 1100, 1200, 1300, 1400].filter(score => score > min && score < max);
+    const boundary = (score, markup) => '<g class="records-elo-boundary records-league--' + leagueFor({ games: 3, score }) + '">' + markup + '</g>';
+    const boundaryLines = boundaryScores.map(score => boundary(score, '<line x1="0" x2="' + width + '" y1="' + y(score).toFixed(1) + '" y2="' + y(score).toFixed(1) + '"></line>')).join('');
+    const boundaryLabels = boundaryScores.map(score => boundary(score, '<text x="' + (width - 4) + '" y="' + (y(score) - 4).toFixed(1) + '" text-anchor="end">' + leagueName(leagueFor({ games: 3, score })) + ' ' + score + '</text>')).join('');
+    const peak = scores.lastIndexOf(Math.max(...scores));
+    const last = scores.length - 1;
+    return '<svg class="records-elo-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="Elo rating over ' + gameCount(last) + ', from ' + scores[0] + ' to ' + scores[last] + ', peak ' + scores[peak] + '">' + boundaryLines +
+      '<polyline class="records-elo-line" points="' + scores.map((score, index) => x(index).toFixed(1) + ',' + y(score).toFixed(1)).join(' ') + '"></polyline>' + boundaryLabels +
+      '<circle class="records-elo-peak" cx="' + x(peak).toFixed(1) + '" cy="' + y(scores[peak]).toFixed(1) + '" r="5"></circle>' +
+      '<circle class="records-elo-current" cx="' + x(last).toFixed(1) + '" cy="' + y(scores[last]).toFixed(1) + '" r="3.5"></circle></svg>';
+  }
+
+  function dashboardGames(games) {
+    const range = element('dashboardRange').value;
+    if (range === 'recent') return games.slice(0, 10);
+    if (range === 'month') {
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      return games.filter(game => Date.parse(game.createdAt) >= cutoff);
+    }
+    return games;
+  }
+
+  function dashboardSection(title, body, className) {
+    return '<details class="records-dashboard-section' + (className ? ' ' + className : '') + '" open><summary><h3>' + title + '</h3></summary>' + body + '</details>';
   }
 
   function dashboardRows(id, rows, renderRow) {
@@ -206,7 +257,7 @@ window.GoA = window.GoA || {};
     const preview = rows.slice(0, previewSize).map(renderRow).join('');
     if (rows.length <= previewSize) return preview;
     return preview + '<div id="' + id + '" hidden>' + rows.slice(previewSize).map(renderRow).join('') + '</div>' +
-      '<button type="button" class="records-dashboard-more" aria-controls="' + id + '" aria-expanded="false">Load more</button>';
+      '<button type="button" class="btn btn-sm btn-ghost records-dashboard-more" aria-controls="' + id + '" aria-expanded="false">Load more</button>';
   }
 
   function renderDashboard(currentRatings) {
@@ -238,9 +289,18 @@ window.GoA = window.GoA || {};
     }
 
     const selectedSeasonGames = seasonGames(season);
-    const games = selectedSeasonGames.filter(game => game.players.some(player => playerKey(player.name) === selectedPlayer))
-      .slice().sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt));
+    const allGames = selectedSeasonGames.filter(game => game.players.some(player => playerKey(player.name) === selectedPlayer))
+      .sort(newestFirst);
+    const games = dashboardGames(allGames);
+    const playedChampions = new Map();
+    allGames.forEach(game => {
+      const { champion } = game.players.find(entry => playerKey(entry.name) === selectedPlayer);
+      playedChampions.set(champion, (playedChampions.get(champion) || 0) + 1);
+    });
+    const mostPlayedChampion = Array.from(playedChampions.entries()).sort((first, second) =>
+      second[1] - first[1] || championName(first[0]).localeCompare(championName(second[0])))[0]?.[0];
     const champions = new Map();
+    const teamSizes = new Map();
     const opponents = new Map();
     const teammates = new Map();
     const results = games.map(game => {
@@ -250,6 +310,12 @@ window.GoA = window.GoA || {};
       const champion = champions.get(player.champion);
       champion.games++;
       if (won) champion.wins++;
+      const ownSize = game.players.filter(entry => entry.team === player.team).length;
+      const size = ownSize + 'v' + (game.players.length - ownSize);
+      if (!teamSizes.has(size)) teamSizes.set(size, { name: size, players: game.players.length, games: 0, wins: 0 });
+      const sizeStats = teamSizes.get(size);
+      sizeStats.games++;
+      if (won) sizeStats.wins++;
       game.players.forEach(other => {
         const key = playerKey(other.name);
         if (key === selectedPlayer) return;
@@ -269,21 +335,31 @@ window.GoA = window.GoA || {};
     const byFrequency = (first, second) => second.games - first.games || first.name.localeCompare(second.name);
     const rivals = Array.from(opponents.values()).sort(byFrequency);
     const teammate = Array.from(teammates.values()).sort(byFrequency)[0];
+    const sizeList = Array.from(teamSizes.values()).sort((first, second) => first.players - second.players || first.name.localeCompare(second.name));
     const ratings = season === activeSeason && currentRatings ? currentRatings : calculateRatings(selectedSeasonGames);
     const rating = ratings.get(selectedPlayer) || startingRating();
     const league = leagueFor(rating);
+    const recentChanges = rating.history.slice(-5);
+    const recentChange = recentChanges.reduce((total, entry) => total + entry.change, 0);
+    const lastChange = recentChanges.length ? recentChanges[recentChanges.length - 1].change : 0;
+    const gameIds = new Set(games.map(game => game.id));
+    const periodHistory = rating.history.filter(entry => gameIds.has(entry.id));
+    const eloScores = periodHistory.length ? [periodHistory[0].score - periodHistory[0].change, ...periodHistory.map(entry => entry.score)] : [];
     const preference = (group.dashboardPreferences || []).find(entry => playerKey(entry.name) === selectedPlayer);
     const preferredChampion = preference ? preference.champion : '';
-    const featuredChampion = preferredChampion || championList[0]?.[0];
+    const featuredChampion = preferredChampion || mostPlayedChampion;
     const canCustomize = !group.spectator && selectedPlayer === defaultPlayer;
     content.innerHTML =
       '<div class="records-dashboard-rating">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + '<span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
       '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
-      '<p class="records-rating">Rating: <strong>Elo ' + rating.score + '</strong>' + (rating.games < 3 ? ' (Placement ' + rating.games + '/3)' : '') + '</p></div>' +
+      '<p class="records-rating">Rating: <strong>Elo ' + rating.score + '</strong>' + (rating.games < 3 ? ' (Placement ' + rating.games + '/3)' : '') + '</p>' +
+      (recentChanges.length ? '<p class="records-elo-delta"><span class="' + (lastChange < 0 ? 'loss' : 'win') + '">' + signed(lastChange) + '</span> last game' +
+        (recentChanges.length > 1 ? ' · <span class="' + (recentChange < 0 ? 'loss' : 'win') + '">' + signed(recentChange) + '</span> over last ' + recentChanges.length + ' games' : '') + '</p>' : '') + '</div>' +
       (featuredChampion ? '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + escape(championName(featuredChampion)) + '</figcaption></figure>' : '') + '</div>' +
       (canCustomize ? '<div class="records-dashboard-controls"><label>Dashboard champion<select id="dashboardChampion"><option value=""' + (!preferredChampion ? ' selected' : '') + '>Most played (automatic)</option>' +
         GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '"' + (preferredChampion === champion.id ? ' selected' : '') + '>' + escape(champion.name) + '</option>').join('') + '</select></label></div>' : '') +
-      (!games.length ? '<div class="records-empty"><h3>No games for this player in Season ' + season + '</h3></div>' :
+      (!allGames.length ? '<div class="records-empty"><h3>No games for this player in Season ' + season + '</h3></div>' :
+      !games.length ? '<div class="records-empty"><h3>No games in this period</h3><p>Choose a longer time range to see more stats.</p></div>' :
       '<div class="records-summary records-dashboard-summary">' +
       '<div class="records-summary-card"><span>Games played</span><strong>' + games.length + '</strong></div>' +
       '<div class="records-summary-card"><span>Wins</span><strong>' + wins + '</strong></div>' +
@@ -291,8 +367,11 @@ window.GoA = window.GoA || {};
       '<div class="records-summary-card"><span>Current streak</span><strong>' + streakLength + ' ' + (results[0].won ? (streakLength === 1 ? 'win' : 'wins') : (streakLength === 1 ? 'loss' : 'losses')) + '</strong></div></div>' +
       dashboardSection('Recent form', '<p class="records-dashboard-hint">Last ' + Math.min(5, games.length) + ' games, newest first</p><div class="records-form">' + results.slice(0, 5).map(result =>
         '<span role="img" class="records-form-result ' + (result.won ? 'win' : 'loss') + '" aria-label="' + (result.won ? 'Win' : 'Loss') + '">' + (result.won ? 'W' : 'L') + '</span>').join('') + '</div>') +
+      dashboardSection('Elo over time', '<p class="records-dashboard-hint">Peak Elo ' + Math.max(...eloScores) + ' · ' + signed(eloScores[eloScores.length - 1] - eloScores[0]) + ' over ' + gameCount(eloScores.length - 1) + '</p>' + eloChart(eloScores), 'records-elo-history') +
       dashboardSection('Champion pool', '<p class="records-dashboard-hint">Most played: ' + escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' +
         dashboardRows('dashboardMoreChampions', championList, ([id, stats]) => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small></span><b>' + winRate(stats.wins, stats.games) + '</b></div>')) +
+      dashboardSection('Team size', '<p class="records-dashboard-hint">Win rate by lineup, your team first</p>' +
+        sizeList.map(size => '<div class="records-dashboard-row records-team-size"><strong>' + size.name + '</strong><span>' + winCount(size.wins) + ' / ' + gameCount(size.games) + ' (' + winRate(size.wins, size.games) + ')</span></div>').join('')) +
       dashboardSection('Rivalries', '<p class="records-dashboard-hint">Most frequent opponents</p>' +
         (rivals.length ? dashboardRows('dashboardMoreRivals', rivals, rival => '<div class="records-dashboard-row"><strong>' + escape(rival.name) + '</strong><span>' + winCount(rival.wins) + ' / ' + gameCount(rival.games) + ' (' + winRate(rival.wins, rival.games) + ')</span></div>') : '<p>No opponents yet.</p>') +
         '<p class="records-dashboard-hint">Most frequent teammate</p><p>' + (teammate ? escape(teammate.name) + ' — ' + gameCount(teammate.games) + ' together' : 'No teammates yet.') + '</p>') +
@@ -325,7 +404,10 @@ window.GoA = window.GoA || {};
       : 'Spectator mode — viewing only. Join requests must be accepted by a group member.';
     const requests = !group.spectator && Array.isArray(group.joinRequests) ? group.joinRequests : [];
     element('recordsJoinRequests').hidden = !requests.length;
-    element('recordsJoinRequestList').innerHTML = requests.map(name => '<li><span>' + escape(name) + '</span><button type="button" data-request-action="approve" data-name="' + escape(name) + '">Accept</button><button type="button" data-request-action="deny" data-name="' + escape(name) + '">Deny</button></li>').join('');
+    element('recordsJoinRequestList').innerHTML = requests.map(name =>
+      '<li><span>' + escape(name) + '</span> ' +
+      '<button type="button" class="btn btn-sm btn-secondary" data-request-action="approve" data-name="' + escape(name) + '">Accept</button> ' +
+      '<button type="button" class="btn btn-sm btn-danger" data-request-action="deny" data-name="' + escape(name) + '">Deny</button></li>').join('');
     element('showGameForm').hidden = !!group.spectator;
     element('addGroupPlayerForm').hidden = !!group.spectator;
     element('importGroupBackupControls').hidden = !!group.spectator;
@@ -655,6 +737,7 @@ window.GoA = window.GoA || {};
     dashboardSeason = Number(event.target.value);
     renderDashboard();
   });
+  element('dashboardRange').addEventListener('change', () => renderDashboard());
   element('recordsDashboardContent').addEventListener('change', async event => {
     if (event.target.id !== 'dashboardChampion') return;
     const name = GoA.getPlayerName();
@@ -719,6 +802,7 @@ window.GoA = window.GoA || {};
       if (!copy) {
         element('recordGameForm').elements.winner.value = game.winner;
         element('recordGameForm').elements.winType.value = game.winType;
+        element('recordGameForm').elements.dayNumber.value = game.dayNumber ?? '';
       }
       game.players.forEach(player => addPlayer(player.team, player));
     } else {
@@ -733,7 +817,7 @@ window.GoA = window.GoA || {};
   element('showGameForm').addEventListener('click', () => showGameForm(null));
   element('copyLastLineup').addEventListener('click', () => {
     if (!group || !group.games.length) return;
-    const lastGame = group.games[0];
+    const lastGame = group.games.slice().sort(newestFirst)[0];
     element('recordPlayers').innerHTML = '';
     lastGame.players.forEach(player => addPlayer(player.team, player));
     updateAddPlayerButton();
@@ -755,6 +839,11 @@ window.GoA = window.GoA || {};
     event.preventDefault();
     if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
     const form = event.currentTarget;
+    const dayNumber = form.elements.dayNumber.value === '' ? null : form.elements.dayNumber.valueAsNumber;
+    if (dayNumber !== null && (!Number.isSafeInteger(dayNumber) || dayNumber < 1)) {
+      status('Enter a positive whole number for game of the day.', true);
+      return;
+    }
     const players = Array.from(element('recordPlayers').children).map(row => ({ name: normalizeName(row.querySelector('[name=player]').value), champion: row.querySelector('[name=champion]').value, team: row.querySelector('[name=team]').value }));
     if (players.length < 2 || !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') || players.some(player => !player.name || player.name.length > 30) || new Set(players.map(player => player.name.toLowerCase())).size !== players.length || new Set(players.map(player => player.champion)).size !== players.length) {
       status('Add unique players and champions on both teams.', true);
@@ -765,7 +854,7 @@ window.GoA = window.GoA || {};
     status('Saving game...');
     try {
       const path = '/api/groups/' + encodeURIComponent(group.code) + '/games' + (editingGameId !== null ? '/' + encodeURIComponent(editingGameId) : '');
-      const saved = await request(path, { method: editingGameId !== null ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ winner: form.elements.winner.value, winType: form.elements.winType.value, playedOn: form.elements.playedOn.value, players }) });
+      const saved = await request(path, { method: editingGameId !== null ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ winner: form.elements.winner.value, winType: form.elements.winType.value, playedOn: form.elements.playedOn.value, dayNumber, players }) });
       if (editingGameId !== null) group.games = group.games.map(game => game.id === editingGameId ? saved : game);
       else {
         group.games.unshift(saved);
