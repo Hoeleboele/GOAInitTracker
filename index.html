@@ -232,7 +232,7 @@
 
   <div id="records" class="records" hidden>
     <header class="records-header">
-      <div><span class="records-brand">GUARDS OF ATLANTIS II</span><h1>Game Records</h1></div>
+      <div><span class="records-brand">GUARDS OF ATLANTIS II</span><h1 id="recordsTitle">Game Records</h1></div>
       <button class="btn btn-sm btn-ghost" id="recordsHome" type="button">← Main menu</button>
     </header>
     <main class="records-main">
@@ -324,7 +324,7 @@
           <div id="recordsHistoryResults"></div>
         </div>
         <div id="recordsDashboard" hidden>
-          <div class="records-dashboard-controls records-dashboard-filters"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label><label>Time range<select id="dashboardRange"><option value="all">All time</option><option value="month">Last 30 days</option><option value="recent">Last 10 games</option></select></label></div>
+          <div class="records-dashboard-controls records-dashboard-filters"><label id="dashboardPlayerField">Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label><label>Time range<select id="dashboardRange"><option value="all">All time</option><option value="month">Last 30 days</option><option value="recent">Last 10 games</option></select></label><button class="btn btn-sm btn-ghost records-dashboard-share" id="copyDashboardLink" type="button" hidden>Copy share link</button></div>
           <div id="recordsDashboardContent"></div>
           <dialog id="dashboardSettings" class="records-modal" aria-labelledby="dashboardSettingsTitle">
             <form method="dialog">
@@ -392,6 +392,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=897306e0282b"></script>
+  <script src="js/records.js?v=e41a5f1f50dc"></script>
 </body>
 </html>

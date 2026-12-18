@@ -9,14 +9,17 @@ async function withRecordsApi(run, env = {}) {
   const games = new Map();
   const db = {
     settings() {},
-    collection() {
+    collection(name) {
+      // Groups keep their bare code as the key so existing assertions can read documents.get(code).
+      const key = id => name === 'recordGroups' ? id : name + '/' + id;
       return {
         async get() {
-          return { docs: Array.from(documents, ([id, data]) => ({ id, get: field => data[field] })) };
+          return { docs: Array.from(documents).filter(([id]) => !id.includes('/')).map(([id, data]) => ({ id, get: field => data[field] })) };
         },
-        doc(code) {
+        doc(id) {
+          const code = key(id);
           return {
-            code, id: code,
+            code, id,
             async create(data) {
               if (documents.has(code)) throw Object.assign(new Error('exists'), { code: 6 });
               documents.set(code, { ...data });
@@ -69,6 +72,7 @@ async function withRecordsApi(run, env = {}) {
           } else documents.set(ref.code, { ...documents.get(ref.code), ...data });
         },
         set: (ref, data) => {
+          if (ref.gameId === undefined) { documents.set(ref.code, { ...data }); return; }
           const saved = games.get(ref.code) || [];
           saved[Number(ref.gameId)] = data;
           games.set(ref.code, saved);
@@ -374,4 +378,43 @@ test('admin API requires the admin token and can list and delete groups, remove 
     const response = await fetch(origin + '/api/admin/groups', { headers: { Authorization: 'Bearer ' } });
     expect(response.status).toBe(404);
   });
+});
+
+test('dashboard share links are member-only, hide the group code, and are revoked with the player', async () => {
+  await withRecordsApi(async ({ call, origin }) => {
+    const shared = async token => {
+      const response = await fetch(origin + '/api/dashboard-shares/' + token);
+      return { status: response.status, data: await response.json() };
+    };
+    await call('', { code: 'ABCDEFGH', name: 'Host' });
+    await call('/ABCDEFGH/players', { name: 'Alice', actorName: 'Host' });
+    await call('/ABCDEFGH/games', { winner: 'blue', winType: 'kills', players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
+    ] });
+    await call('/ABCDEFGH/dashboard-preference', { name: 'Alice', champion: 'brogan' }, {}, 'PUT');
+
+    expect((await call('/ABCDEFGH/dashboard-shares', { name: 'Alice', actorName: 'Stranger' })).status).toBe(403);
+    expect((await call('/ABCDEFGH/dashboard-shares', { name: 'Carol', actorName: 'Host' })).status).toBe(404);
+    const created = await call('/ABCDEFGH/dashboard-shares', { name: ' a lice ', actorName: 'Host' });
+    expect(created.status).toBe(200);
+    expect(created.data.token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect((await call('/ABCDEFGH/dashboard-shares', { name: 'ALICE', actorName: 'Alice' })).data.token).toBe(created.data.token);
+
+    const view = await shared(created.data.token);
+    expect(view.status).toBe(200);
+    expect(view.data).toMatchObject({ name: 'Alice', currentSeason: 1, dashboardPreference: { name: 'Alice', champion: 'brogan' } });
+    expect(view.data.games).toHaveLength(1);
+    expect(JSON.stringify(view.data)).not.toContain('ABCDEFGH');
+    expect((await shared('A'.repeat(22))).status).toBe(404);
+    expect((await shared('not-a-token')).status).toBe(404);
+
+    const bob = await call('/ABCDEFGH/dashboard-shares', { name: 'Bob', actorName: 'Host' });
+    expect(bob.data.token).not.toBe(created.data.token);
+    const removed = await fetch(origin + '/api/admin/groups/ABCDEFGH/remove-player', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + 'x'.repeat(32) }, body: JSON.stringify({ name: 'Alice' }),
+    });
+    expect(removed.status).toBe(200);
+    expect((await shared(created.data.token)).status).toBe(404);
+    expect((await shared(bob.data.token)).status).toBe(200);
+  }, { ADMIN_TOKEN: 'x'.repeat(32) });
 });

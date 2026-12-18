@@ -402,8 +402,11 @@ window.GoA = window.GoA || {};
     const defaultPlayer = playerKey(GoA.getPlayerName());
     const selectedPlayer = dashboardPlayer === null ? (names.has(defaultPlayer) ? defaultPlayer : '') : dashboardPlayer;
     select.value = names.has(selectedPlayer) ? selectedPlayer : '';
+    element('copyDashboardLink').hidden = !select.value || !!group.spectator;
     if (!select.value) {
-      content.innerHTML = '<div class="records-empty"><h3>' + (names.size ? 'Select a recorded player' : 'No player games yet') + '</h3><p>' + (names.size ? 'Choose a player above to see their dashboard.' : 'Record a game to see a player dashboard.') + '</p></div>';
+      content.innerHTML = group.shared
+        ? '<div class="records-empty"><h3>No games recorded yet</h3><p>This player has no recorded games.</p></div>'
+        : '<div class="records-empty"><h3>' + (names.size ? 'Select a recorded player' : 'No player games yet') + '</h3><p>' + (names.size ? 'Choose a player above to see their dashboard.' : 'Record a game to see a player dashboard.') + '</p></div>';
       return;
     }
 
@@ -532,8 +535,11 @@ window.GoA = window.GoA || {};
         overview:
       dashboardSection('Recent form', '<p class="records-dashboard-hint">Last ' + Math.min(5, games.length) + ' games, newest first</p><div class="records-form">' + results.slice(0, 5).map(result =>
         '<span role="img" class="records-form-result ' + (result.won ? 'win' : 'loss') + '" aria-label="' + (result.won ? 'Win' : 'Loss') + '">' + (result.won ? 'W' : 'L') + '</span>').join('') + '</div>') +
-      dashboardSection('Recent games', dashboardRows('dashboardMoreGames', results, ({ game, won }) =>
-        '<button type="button" class="records-dashboard-game" data-dashboard-game="' + escape(game.id) + '"><span>' + (won ? 'Win' : 'Loss') + ' · ' + escape(winLabels[game.winType] || game.winType) + '</span><time datetime="' + escape(game.createdAt) + '">' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</time><span>View match →</span></button>')) +
+      dashboardSection('Recent games', dashboardRows('dashboardMoreGames', results, ({ game, won }) => {
+        const label = '<span>' + (won ? 'Win' : 'Loss') + ' · ' + escape(winLabels[game.winType] || game.winType) + '</span><time datetime="' + escape(game.createdAt) + '">' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</time>';
+        return group.shared ? '<div class="records-dashboard-game">' + label + '</div>'
+          : '<button type="button" class="records-dashboard-game" data-dashboard-game="' + escape(game.id) + '">' + label + '<span>View match →</span></button>';
+      })) +
       (eloScores.length ? dashboardSection('Elo over time', '<p class="records-dashboard-hint">' + eloSummary + '</p>' + eloChart(eloScores), 'records-elo-history') : ''),
         champions:
       dashboardSection('Champion pool', '<p class="records-dashboard-hint">Most played: ' + escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' +
@@ -922,6 +928,29 @@ window.GoA = window.GoA || {};
     renderDashboard();
   });
   element('dashboardRange').addEventListener('change', () => renderDashboard());
+  element('copyDashboardLink').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const select = element('dashboardPlayer');
+    if (!group || group.spectator || !select.value) return;
+    const name = select.selectedOptions[0].textContent;
+    button.disabled = true;
+    status('Creating share link...');
+    try {
+      const { token } = await request('/api/groups/' + encodeURIComponent(group.code) + '/dashboard-shares', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, actorName: GoA.getPlayerName() }),
+      });
+      const url = new URL(window.location.href);
+      url.search = '';
+      url.hash = '';
+      url.searchParams.set('dashboard', token);
+      try {
+        await navigator.clipboard.writeText(url.href);
+        status('Share link copied. It opens a read-only dashboard for ' + name + '.');
+      } catch (error) { status('Copy this read-only share link: ' + url.href); }
+    } catch (error) { status(error.message, true); }
+    button.disabled = false;
+  });
   element('recordsDashboardContent').addEventListener('change', event => {
     if (event.target.id !== 'dashboardTeammateSort') return;
     dashboardTeammateSort = event.target.value;
@@ -1110,4 +1139,32 @@ window.GoA = window.GoA || {};
     } catch (error) { status(error.message, true); }
     button.disabled = false;
   });
+
+  async function openSharedDashboard(token) {
+    element('records').classList.add('records--shared');
+    element('recordsTitle').textContent = 'Player dashboard';
+    element('landing').style.display = 'none';
+    element('records').hidden = false;
+    selectView('group');
+    showRecordTab('dashboard');
+    status('Loading dashboard...');
+    try {
+      const shared = await request('/api/dashboard-shares/' + encodeURIComponent(token));
+      group = {
+        code: '', games: shared.games, currentSeason: shared.currentSeason, playerNames: [],
+        dashboardPreferences: shared.dashboardPreference ? [shared.dashboardPreference] : [], spectator: true, shared: true,
+      };
+      dashboardPlayer = playerKey(shared.name);
+      document.title = shared.name + ' – Player dashboard';
+      renderDashboard();
+      status('');
+    } catch (error) {
+      element('recordsDashboard').querySelector('.records-dashboard-filters').hidden = true;
+      element('recordsDashboardContent').innerHTML = '<div class="records-empty"><h3>Dashboard unavailable</h3><p>' + escape(error.message) + '</p></div>';
+      status('');
+    }
+  }
+
+  const sharedToken = new URLSearchParams(window.location.search).get('dashboard');
+  if (sharedToken) openSharedDashboard(sharedToken);
 })();

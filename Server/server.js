@@ -266,6 +266,91 @@ app.put('/api/groups/:code/dashboard-preference', async (req, res) => {
   }
 });
 
+const dashboardSharePattern = /^[A-Za-z0-9_-]{22}$/;
+const sameGroupPlayer = (first, second) => typeof first === 'string' && typeof second === 'string' &&
+  formatGroupPlayerName(first).toLowerCase() === formatGroupPlayerName(second).toLowerCase();
+const validDashboardShares = value => Array.isArray(value)
+  ? value.filter(share => share && typeof share.name === 'string' && typeof share.token === 'string' && dashboardSharePattern.test(share.token))
+  : [];
+
+app.post('/api/groups/:code/dashboard-shares', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const name = normalizeGroupPlayerName(req.body && req.body.name);
+  const actor = normalizeGroupPlayerName(req.body && req.body.actorName);
+  if (!name || !actor) return res.status(400).json({ error: 'Choose a player dashboard to share.' });
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      if (!groupPlayerNames(snapshot.get('playerNames')).some(value => sameGroupPlayer(value, actor))) {
+        return { error: 'Join the group before sharing dashboards.', status: 403 };
+      }
+      const games = await transaction.get(group.collection('games'));
+      const recorded = games.docs.flatMap(doc => Array.isArray(doc.data().players) ? doc.data().players : [])
+        .find(player => player && sameGroupPlayer(player.name, name));
+      if (!recorded) return { error: 'That player has no recorded games to share.', status: 404 };
+      const shares = validDashboardShares(snapshot.get('dashboardShares'));
+      const existing = shares.find(share => sameGroupPlayer(share.name, name));
+      if (existing) return { token: existing.token };
+      const token = crypto.randomBytes(16).toString('base64url');
+      transaction.set(db.collection('dashboardShares').doc(token), { code, createdAt: new Date().toISOString() });
+      transaction.update(group, { dashboardShares: [...shares, { name: formatGroupPlayerName(recorded.name), token }] });
+      return { token };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
+  } catch (error) {
+    console.error('Dashboard share creation failed:', error);
+    return res.status(500).json({ error: 'Could not create a share link. Please try again.' });
+  }
+});
+
+app.get('/api/dashboard-shares/:token', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const { token } = req.params;
+  const notFound = () => res.status(404).json({ error: 'This shared dashboard is no longer available.' });
+  if (!dashboardSharePattern.test(token)) return notFound();
+  try {
+    const shareSnapshot = await db.collection('dashboardShares').doc(token).get();
+    const code = shareSnapshot.exists ? shareSnapshot.get('code') : null;
+    if (typeof code !== 'string' || !groupCodePattern.test(code)) return notFound();
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return null;
+      // The group's list is authoritative so removing a share there revokes the link.
+      const share = validDashboardShares(snapshot.get('dashboardShares')).find(entry => entry.token === token);
+      if (!share) return null;
+      const games = await transaction.get(group.collection('games').orderBy('createdAt', 'desc'));
+      const preference = (snapshot.get('dashboardPreferences') || []).find(value => value && sameGroupPlayer(value.name, share.name));
+      return {
+        name: formatGroupPlayerName(share.name),
+        currentSeason: seasonState(snapshot).currentSeason,
+        dashboardPreference: preference || null,
+        games: games.docs.map(doc => {
+          const game = doc.data();
+          return {
+            id: doc.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
+            ...(game.season !== undefined ? { season: game.season } : {}),
+            ...(game.dayNumber !== undefined ? { dayNumber: game.dayNumber } : {}),
+            players: (Array.isArray(game.players) ? game.players : []).filter(player => player && typeof player.name === 'string').map(player => ({
+              name: formatGroupPlayerName(player.name), champion: player.champion, team: player.team,
+            })),
+          };
+        }),
+      };
+    }, { readOnly: true });
+    if (!result) return notFound();
+    return res.json(result);
+  } catch (error) {
+    console.error('Shared dashboard lookup failed:', error);
+    return res.status(500).json({ error: 'Could not load the shared dashboard. Please try again.' });
+  }
+});
+
 app.post('/api/groups/:code/manage-players', async (req, res) => {
   if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
   const code = req.params.code.toUpperCase();
@@ -614,6 +699,7 @@ app.post('/api/admin/groups/:code/remove-player', async (req, res) => {
         playerNames: playerNames.filter(value => !matches(value)),
         creatorNames: groupPlayerNames(snapshot.get('creatorNames')).filter(value => !matches(value)),
         dashboardPreferences: (snapshot.get('dashboardPreferences') || []).filter(value => !matches(value && value.name)),
+        dashboardShares: validDashboardShares(snapshot.get('dashboardShares')).filter(share => !matches(share.name)),
       };
       transaction.update(group, update);
       return update;
@@ -677,6 +763,7 @@ app.post('/api/admin/groups/:code/merge-players', async (req, res) => {
           ...preferences.filter(value => !(value && merged(value.name))),
           ...(targetPreference ? [{ ...targetPreference, name: playerNames.find(value => key(value) === key(target)) || target }] : []),
         ],
+        dashboardShares: validDashboardShares(snapshot.get('dashboardShares')).filter(share => !sourceKeys.has(key(share.name))),
       };
       transaction.update(group, update);
       return { ...update, renamedGames };

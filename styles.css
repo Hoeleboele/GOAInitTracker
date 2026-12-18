@@ -148,6 +148,11 @@ input  { font-family: inherit; outline: none; }
 .records-dashboard-controls { margin: 20px 0; max-width: 320px; }
 .records-dashboard-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; max-width: 640px; }
 .records-dashboard-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.records-dashboard-share { align-self: end; min-height: 40px; }
+/* Shared read-only dashboard links show nothing but the selected player's dashboard. */
+.records--shared #recordsHome, .records--shared .records-group-head, .records--shared #recordsSpectatorNotice,
+.records--shared #recordsJoinRequests, .records--shared .records-tools, .records--shared .records-tabs,
+.records--shared #dashboardPlayerField, .records--shared #copyDashboardLink { display: none !important; }
 .records-dashboard-summary { margin-top: 20px; }
 .records-dashboard-section { margin: 28px 0; }
 .records-dashboard-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 4px; }

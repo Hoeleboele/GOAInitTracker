@@ -1752,3 +1752,56 @@ test('admin panel signs in with a token and manages groups, players and matches 
     ['DELETE', '/api/admin/groups/ABCDEFGH', null],
   ]);
 });
+
+test('dashboard share link copies a token URL that opens only a read-only dashboard', async ({ page }) => {
+  const games = [{
+    id: 'g1', createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills',
+    players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+  }];
+  let shareRequest = null;
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = async text => { window.copiedText = text; };
+  });
+  await page.route('**/api/groups**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Alice'], added: false } });
+    if (url.pathname.endsWith('/dashboard-shares')) {
+      shareRequest = route.request().postDataJSON();
+      return route.fulfill({ json: { token: 'abcdefghijklmnopqrstuv' } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games } });
+  });
+  await page.route('**/api/dashboard-shares/**', route => route.fulfill({ json: {
+    name: 'Bob', currentSeason: 1, dashboardPreference: { name: 'Bob', champion: 'brogan', accent: 'auto', lineup: { main: '', backup: '', learning: '' } }, games,
+  } }));
+  const indexUrl = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
+  await page.goto(indexUrl);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+  await page.selectOption('#dashboardPlayer', 'bob');
+  await page.getByRole('button', { name: 'Copy share link' }).click();
+  await expect(page.locator('#recordsStatus')).toHaveText('Share link copied. It opens a read-only dashboard for Bob.');
+  expect(shareRequest).toEqual({ name: 'Bob', actorName: 'Alice' });
+  const copied = await page.evaluate(() => window.copiedText);
+  expect(copied).toBe(indexUrl + '?dashboard=abcdefghijklmnopqrstuv');
+  expect(copied).not.toContain('ABCDEFGH');
+
+  await page.goto(copied);
+  await expect(page.locator('#recordsTitle')).toHaveText('Player dashboard');
+  await expect(page.locator('#recordsDashboardContent .records-dashboard-player-name')).toHaveText('Bob');
+  await expect(page.locator('#recordsDashboardContent figcaption')).toContainText('Chosen champion');
+  await expect(page.locator('#landing')).toBeHidden();
+  for (const hidden of ['#recordsHome', '.records-group-head', '.records-tabs', '.records-tools', '#dashboardPlayerField', '#copyDashboardLink', '#recordsHomePanel', '#recordsHistory', '#recordsEntry']) {
+    await expect(page.locator(hidden)).toBeHidden();
+  }
+  await expect(page.locator('#dashboardSettingsButton, [data-dashboard-game], [data-edit-game]')).toHaveCount(0);
+  await expect(page.locator('#recordsDashboardContent .records-dashboard-game')).toContainText('Loss');
+
+  await page.route('**/api/dashboard-shares/**', route => route.fulfill({ status: 404, json: { error: 'This shared dashboard is no longer available.' } }));
+  await page.reload();
+  await expect(page.locator('#recordsDashboardContent')).toContainText('This shared dashboard is no longer available.');
+  await expect(page.locator('.records-dashboard-filters')).toBeHidden();
+});
