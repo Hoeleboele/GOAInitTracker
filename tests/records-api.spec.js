@@ -4,7 +4,7 @@ const path = require('path');
 const vm = require('vm');
 const { createRequire } = require('module');
 
-test('creator permissions protect roster management and removal preserves games', async () => {
+async function withRecordsApi(run) {
   const documents = new Map();
   const games = new Map();
   const db = {
@@ -86,6 +86,14 @@ test('creator permissions protect roster management and removal preserves games'
       });
       return { status: response.status, data: await response.json() };
     }
+    await run({ call, documents, games });
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+test('creator permissions protect roster management and removal preserves games', async () => {
+  await withRecordsApi(async ({ call, documents, games }) => {
     const created = await call('', { code: 'ABCDEFGH', name: ' h o s t ' });
     expect(created.status).toBe(201);
     expect(created.data.playerNames).toEqual(['Host']);
@@ -199,7 +207,7 @@ test('creator permissions protect roster management and removal preserves games'
     const creatorNames = documents.get('ABCDEFGH').creatorNames;
     const restored = await call('/ABCDEFGH/backup', backup, {}, 'PUT');
     expect(restored.status).toBe(200);
-    expect(restored.data).toEqual({ playerNames: backup.playerNames, games: backup.games });
+    expect(restored.data).toEqual({ playerNames: backup.playerNames, games: backup.games, currentSeason: 1, canUndoSeasonEnd: false });
     expect((await call('/ABCDEFGH')).data.games).toEqual(backup.games);
     expect(documents.get('ABCDEFGH').creatorTokenHash).toBe(creatorHash);
     expect(documents.get('ABCDEFGH').creatorNames).toEqual(creatorNames);
@@ -214,7 +222,7 @@ test('creator permissions protect roster management and removal preserves games'
     expect(largeRestore.data.games).toHaveLength(1000);
     const exported = await call('/ABCDEFGH/backup');
     expect(exported.status).toBe(200);
-    expect(exported.data).toEqual(thousand);
+    expect(exported.data).toEqual({ ...thousand, currentSeason: 1 });
     expect((await call('/ABCDEFGH')).data.games).toHaveLength(1000);
     games.get('ABCDEFGH')[2000] = backup.games[0];
     const rejectedExport = await call('/ABCDEFGH/backup');
@@ -228,7 +236,52 @@ test('creator permissions protect roster management and removal preserves games'
     const oversizedExport = await call('/ABCDEFGH/backup');
     expect(oversizedExport.status).toBe(400);
     expect(oversizedExport.data.error).toContain('10 MB');
-  } finally {
-    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  }
+  });
+});
+
+test('season rollover requires the owner token, preserves game seasons, and only undoes an empty rollover', async () => {
+  await withRecordsApi(async ({ call, games }) => {
+    const code = '/ABCDEFGH';
+    const { data: { creatorToken } } = await call('', { code: code.slice(1), name: 'Host' });
+    const auth = { 'X-Creator-Token': creatorToken };
+    const match = { winner: 'blue', winType: 'kills', playedOn: '2026-03-01', players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
+    ] };
+    const season = (action, expectedSeason, headers = auth) =>
+      call(code + '/season', { action, expectedSeason, actorName: 'Alice' }, headers);
+    await call(code + '/players', { name: 'Alice', actorName: 'Host' });
+    await call(code + '/manage-players', { action: 'grant', name: 'Alice', creatorToken });
+    expect((await call(code + '?name=Alice')).data).toMatchObject({ currentSeason: 1, isCreator: true, canManageSeasons: false });
+
+    // Games saved before the seasons feature have no season field.
+    const legacy = (await call(code + '/games', match)).data;
+    delete games.get('ABCDEFGH')[0].season;
+    expect((await season('end', 1, {})).status).toBe(403);
+    expect((await season('end', 1.5)).status).toBe(400);
+    expect((await season('end', 1)).data).toEqual({ currentSeason: 2, canUndoSeasonEnd: true });
+    expect((await season('end', 1)).status).toBe(409);
+    expect((await season('undo', 2, {})).status).toBe(403);
+    expect((await season('undo', 2)).data).toEqual({ currentSeason: 1, canUndoSeasonEnd: false });
+    expect((await call(code, undefined, auth)).data).toMatchObject({ currentSeason: 1, canManageSeasons: true, games: [{ id: legacy.id }] });
+
+    await season('end', 1);
+    expect((await call(code + '/games/' + legacy.id, { ...match, playedOn: '2026-12-01' }, {}, 'PUT')).data.season).toBeUndefined();
+    expect((await call(code)).data.canUndoSeasonEnd).toBe(true);
+    const saved = await call(code + '/games', match);
+    expect(saved.data.season).toBe(2);
+    expect((await call(code + '/games/' + saved.data.id, { ...match, playedOn: '2026-02-01' }, {}, 'PUT')).data.season).toBe(2);
+    expect((await season('undo', 2)).status).toBe(409);
+    expect((await season('end', 2)).data).toEqual({ currentSeason: 3, canUndoSeasonEnd: true });
+
+    const { data: backup } = await call(code + '/backup');
+    expect(backup).toMatchObject({ currentSeason: 3, games: [{ id: legacy.id }, { id: saved.data.id, season: 2 }] });
+    const destination = '/NEWHOME2';
+    const created = await call('', { code: destination.slice(1), name: 'Owner' });
+    const destinationAuth = { 'X-Creator-Token': created.data.creatorToken };
+    expect((await call(destination + '/backup', backup, {}, 'PUT')).status).toBe(403);
+    expect((await call(destination + '/backup', { ...backup, currentSeason: 1 }, destinationAuth, 'PUT')).status).toBe(400);
+    expect((await call(destination + '/backup', backup, destinationAuth, 'PUT')).data)
+      .toMatchObject({ currentSeason: 3, canUndoSeasonEnd: false, games: backup.games });
+    expect((await call(destination + '/backup')).data).toEqual(backup);
+  });
 });

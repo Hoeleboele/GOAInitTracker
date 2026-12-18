@@ -76,6 +76,80 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 999');
 });
 
+test('season management confirms rollover, resets Elo, and keeps past dashboards available', async ({ page }) => {
+  const players = [
+    { name: 'Alice', champion: 'arien', team: 'blue' },
+    { name: 'Bob', champion: 'bain', team: 'orange' },
+  ];
+  const games = Array.from({ length: 3 }, (_, index) => ({
+    id: 'legacy-' + index, createdAt: `2026-06-0${index + 1}T12:00:00.000Z`, winner: 'blue', winType: 'kills', players,
+  }));
+  let state = { currentSeason: 1, canUndoSeasonEnd: false };
+  const actions = [];
+  await page.route('**/api/groups/ABCDEFGH**', route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const canManageSeasons = request.headers()['x-creator-token'] === 'test-token';
+    if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Alice', 'Bob'] } });
+    if (pathname.endsWith('/season')) {
+      expect(canManageSeasons).toBe(true);
+      const { action, expectedSeason } = request.postDataJSON();
+      expect(expectedSeason).toBe(state.currentSeason);
+      actions.push(action);
+      state = { currentSeason: expectedSeason + (action === 'end' ? 1 : -1), canUndoSeasonEnd: action === 'end' };
+      return route.fulfill({ json: state });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Bob'], games, ...state, canManageSeasons, isCreator: true } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroup');
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
+  await expect(page.locator('#recordsSeasonControls')).toBeHidden();
+  await page.evaluate(() => localStorage.setItem('goa_record_creator_ABCDEFGH', 'test-token'));
+  await page.click('#refreshRecords');
+  await page.locator('#recordsSeasonControls summary').click();
+  await page.click('#dashboardTab');
+  const rating = page.locator('#recordsDashboardContent .records-rating');
+  await expect(rating).toContainText('Elo 1101');
+
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.click('#endSeason');
+  expect(actions).toEqual([]);
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('#endSeason');
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 2');
+  await expect(page.locator('#dashboardSeason')).toHaveValue('2');
+  await expect(rating).toContainText('Elo 1000 (Placement 0/3)');
+  await expect(page.locator('#recordsTotalGames')).toHaveText('3');
+
+  await page.selectOption('#dashboardSeason', '1');
+  await expect(rating).toContainText('Elo 1101');
+  await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveCount(3);
+  await page.selectOption('#dashboardPlayer', 'bob');
+  await expect(rating).toContainText('Elo 899');
+  await page.selectOption('#dashboardSeason', '2');
+  await expect(rating).toContainText('Elo 1000 (Placement 0/3)');
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('#undoSeason');
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
+  await expect(rating).toContainText('Elo 899');
+  await expect(page.locator('#undoSeason')).toBeHidden();
+  expect(actions).toEqual(['end', 'undo']);
+
+  state = { currentSeason: 2, canUndoSeasonEnd: false };
+  games.unshift({ ...games[0], id: 'new-season', season: 2 });
+  await page.click('#refreshRecords');
+  await expect(page.locator('#dashboardSeason')).toHaveValue('2');
+  await expect(rating).toContainText('Elo 957 (Placement 1/3)');
+  await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveAttribute('data-dashboard-game', 'new-season');
+  await page.selectOption('#dashboardSeason', '1');
+  await expect(rating).toContainText('Elo 899');
+});
+
 test('three-game streaks move about a division and stronger opponents soften losses', async ({ page }) => {
   const players = [
     { name: 'Alice', champion: 'arien', team: 'blue' },

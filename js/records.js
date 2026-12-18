@@ -8,6 +8,7 @@ window.GoA = window.GoA || {};
   let group = null;
   let editingGameId = null;
   let dashboardPlayer = null;
+  let dashboardSeason = null;
   let pendingRequest = null;
 
   function status(message, error) {
@@ -89,6 +90,7 @@ window.GoA = window.GoA || {};
       if (!group || group.code !== loaded.code) {
         resetHistoryFilters();
         dashboardPlayer = null;
+        dashboardSeason = null;
       }
       group = { ...loaded, playerNames: loaded.playerNames || [], creatorToken: token, spectator, isCreator: !spectator && loaded.isCreator };
       try { localStorage.setItem('goa_record_group', group.code); } catch (error) {}
@@ -151,12 +153,15 @@ window.GoA = window.GoA || {};
   const gameCount = count => count + (count === 1 ? ' game' : ' games');
   const winCount = count => count + (count === 1 ? ' win' : ' wins');
   const winRate = (wins, games) => Math.round(wins / games * 100) + '%';
+  const currentSeason = () => group.currentSeason ?? 1;
+  const seasonGames = season => group.games.filter(game => (game.season ?? 1) === season);
+  const startingRating = () => ({ score: 1000, games: 0 });
 
   function calculateRatings(games) {
     const ratings = new Map();
     const ratingFor = name => {
       const key = playerKey(name);
-      if (!ratings.has(key)) ratings.set(key, { score: 1000, games: 0 });
+      if (!ratings.has(key)) ratings.set(key, startingRating());
       return ratings.get(key);
     };
     const ordered = games.slice().sort((first, second) =>
@@ -192,7 +197,16 @@ window.GoA = window.GoA || {};
 
   const leagueName = league => league.charAt(0).toUpperCase() + league.slice(1);
 
-  function renderDashboard(ratings) {
+  function renderDashboard(currentRatings) {
+    const activeSeason = currentSeason();
+    if (dashboardSeason >= activeSeason) dashboardSeason = null;
+    const season = dashboardSeason ?? activeSeason;
+    const seasonSelect = element('dashboardSeason');
+    seasonSelect.innerHTML = Array.from({ length: activeSeason }, (_, index) => {
+      const number = activeSeason - index;
+      return '<option value="' + number + '">Season ' + number + (index === 0 ? ' (current)' : '') + '</option>';
+    }).join('');
+    seasonSelect.value = String(season);
     const names = new Map();
     group.games.forEach(game => game.players.forEach(player => {
       const key = playerKey(player.name);
@@ -211,7 +225,8 @@ window.GoA = window.GoA || {};
       return;
     }
 
-    const games = group.games.filter(game => game.players.some(player => playerKey(player.name) === selectedPlayer))
+    const selectedSeasonGames = seasonGames(season);
+    const games = selectedSeasonGames.filter(game => game.players.some(player => playerKey(player.name) === selectedPlayer))
       .slice().sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt));
     const champions = new Map();
     const opponents = new Map();
@@ -242,19 +257,21 @@ window.GoA = window.GoA || {};
     const byFrequency = (first, second) => second.games - first.games || first.name.localeCompare(second.name);
     const rivals = Array.from(opponents.values()).sort(byFrequency).slice(0, 3);
     const teammate = Array.from(teammates.values()).sort(byFrequency)[0];
-    const rating = (ratings || calculateRatings(group.games)).get(selectedPlayer);
+    const ratings = season === activeSeason && currentRatings ? currentRatings : calculateRatings(selectedSeasonGames);
+    const rating = ratings.get(selectedPlayer) || startingRating();
     const league = leagueFor(rating);
     const preference = (group.dashboardPreferences || []).find(entry => playerKey(entry.name) === selectedPlayer);
     const preferredChampion = preference ? preference.champion : '';
-    const featuredChampion = preferredChampion || championList[0][0];
+    const featuredChampion = preferredChampion || championList[0]?.[0];
     const canCustomize = !group.spectator && selectedPlayer === defaultPlayer;
     content.innerHTML =
-      '<div class="records-dashboard-rating"><img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true"><span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
+      '<div class="records-dashboard-rating">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + '<span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
       '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
       '<p class="records-rating">Rating: <strong>Elo ' + rating.score + '</strong>' + (rating.games < 3 ? ' (Placement ' + rating.games + '/3)' : '') + '</p></div>' +
-      '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + escape(championName(featuredChampion)) + '</figcaption></figure></div>' +
+      (featuredChampion ? '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + escape(championName(featuredChampion)) + '</figcaption></figure>' : '') + '</div>' +
       (canCustomize ? '<div class="records-dashboard-controls"><label>Dashboard champion<select id="dashboardChampion"><option value=""' + (!preferredChampion ? ' selected' : '') + '>Most played (automatic)</option>' +
         GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '"' + (preferredChampion === champion.id ? ' selected' : '') + '>' + escape(champion.name) + '</option>').join('') + '</select></label></div>' : '') +
+      (!games.length ? '<div class="records-empty"><h3>No games for this player in Season ' + season + '</h3></div>' :
       '<div class="records-summary records-dashboard-summary">' +
       '<div class="records-summary-card"><span>Games played</span><strong>' + games.length + '</strong></div>' +
       '<div class="records-summary-card"><span>Wins</span><strong>' + wins + '</strong></div>' +
@@ -268,7 +285,7 @@ window.GoA = window.GoA || {};
       (rivals.length ? rivals.map(rival => '<div class="records-dashboard-row"><strong>' + escape(rival.name) + '</strong><span>' + winCount(rival.wins) + ' / ' + gameCount(rival.games) + ' (' + winRate(rival.wins, rival.games) + ')</span></div>').join('') : '<p>No opponents yet.</p>') +
       '<p class="records-dashboard-hint">Most frequent teammate</p><p>' + (teammate ? escape(teammate.name) + ' — ' + gameCount(teammate.games) + ' together' : 'No teammates yet.') + '</p></section>' +
       '<section class="records-dashboard-section"><h3>Recent games</h3>' + results.slice(0, 5).map(({ game, won }) =>
-        '<button type="button" class="records-dashboard-game" data-dashboard-game="' + escape(game.id) + '"><span>' + (won ? 'Win' : 'Loss') + ' · ' + escape(winLabels[game.winType] || game.winType) + '</span><time datetime="' + escape(game.createdAt) + '">' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</time><span>View match →</span></button>').join('') + '</section>';
+        '<button type="button" class="records-dashboard-game" data-dashboard-game="' + escape(game.id) + '"><span>' + (won ? 'Win' : 'Loss') + ' · ' + escape(winLabels[game.winType] || game.winType) + '</span><time datetime="' + escape(game.createdAt) + '">' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</time><span>View match →</span></button>').join('') + '</section>');
   }
 
   function compareStandings(first, second, sortBy) {
@@ -287,6 +304,9 @@ window.GoA = window.GoA || {};
   }
 
   function renderGroup() {
+    element('recordsSeason').textContent = 'Season ' + currentSeason();
+    element('recordsSeasonControls').hidden = group.spectator || !group.canManageSeasons;
+    element('undoSeason').hidden = !group.canUndoSeasonEnd;
     element('recordsSpectatorNotice').hidden = !group.spectator;
     element('recordsSpectatorNotice').textContent = pendingRequest && pendingRequest.code === group.code
       ? 'Access requested — viewing only until a group member accepts your request. Refresh to check.'
@@ -297,7 +317,7 @@ window.GoA = window.GoA || {};
     element('showGameForm').hidden = !!group.spectator;
     element('addGroupPlayerForm').hidden = !!group.spectator;
     element('importGroupBackupControls').hidden = !!group.spectator;
-    const ratings = calculateRatings(group.games);
+    const ratings = calculateRatings(seasonGames(currentSeason()));
     renderHistory();
     renderDashboard(ratings);
     const players = new Map();
@@ -352,7 +372,7 @@ window.GoA = window.GoA || {};
       : '<li class="records-roster-empty">No names added to this group yet.</li>';
     element('recordPlayerNames').innerHTML = sortedRoster.map(name => '<option value="' + escape(name) + '"></option>').join('');
     const percentage = (wins, games) => Math.round(wins / games * 100) + '%';
-    const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player, rating: ratings.get(playerKey(player.name)) }));
+    const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player, rating: ratings.get(playerKey(player.name)) || startingRating() }));
     playerStandings.sort((first, second) => compareStandings(first, second, element('playerStatsSort').value));
     element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => {
       const league = leagueFor(player.rating);
@@ -425,7 +445,8 @@ window.GoA = window.GoA || {};
       });
       resetHistoryFilters();
       dashboardPlayer = null;
-      group = { code: created.code, games: [], playerNames: created.playerNames || [name], creatorNames: [], isCreator: !!created.creatorToken, creatorToken: created.creatorToken || '' };
+      dashboardSeason = null;
+      group = { code: created.code, games: [], playerNames: created.playerNames || [name], creatorNames: [], isCreator: !!created.creatorToken, canManageSeasons: !!created.creatorToken, creatorToken: created.creatorToken || '' };
       let tokenSaved = true;
       if (group.creatorToken) {
         try { localStorage.setItem('goa_record_creator_' + group.code, group.creatorToken); }
@@ -436,7 +457,7 @@ window.GoA = window.GoA || {};
       element('groupCodeInput').value = group.code;
       renderGroup();
       selectView('group');
-      if (!tokenSaved) status('Creator access could not be saved on this browser. Grant another player access before leaving.', true);
+      if (!tokenSaved) status('Creator access could not be saved on this browser. Season management will not be available after you leave.', true);
     } catch (error) { status(error.message, true); }
     button.disabled = false;
   });
@@ -519,6 +540,39 @@ window.GoA = window.GoA || {};
   });
   element('changeGroup').addEventListener('click', () => selectView('entry'));
   element('refreshRecords').addEventListener('click', () => openGroup(group.code, '', group.spectator));
+  async function changeSeason(action) {
+    if (!group || !group.canManageSeasons || group.spectator) {
+      status('Only the original group creator can manage seasons.', true);
+      return;
+    }
+    const target = group;
+    const season = currentSeason();
+    const message = action === 'end'
+      ? 'End Season ' + season + ' and start Season ' + (season + 1) + '? Everyone starts at Elo 1000 with 0/3 placements. You can undo this until the first game is recorded in the new season.'
+      : 'Undo the end of Season ' + (season - 1) + '? Its Elo and placements will be restored.';
+    if (!window.confirm(message)) return;
+    const buttons = [element('endSeason'), element('undoSeason')];
+    buttons.forEach(button => { button.disabled = true; });
+    status('Changing season...');
+    try {
+      const result = await request('/api/groups/' + encodeURIComponent(target.code) + '/season', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Creator-Token': target.creatorToken },
+        body: JSON.stringify({ action, expectedSeason: season }),
+      });
+      if (group === target) {
+        group.currentSeason = result.currentSeason;
+        group.canUndoSeasonEnd = result.canUndoSeasonEnd;
+        dashboardSeason = null;
+        renderGroup();
+        status('Season ' + currentSeason() + (action === 'end' ? ' started.' : ' restored.'));
+      }
+    } catch (error) {
+      if (group === target) status(error.message, true);
+    } finally { buttons.forEach(button => { button.disabled = false; }); }
+  }
+  element('endSeason').addEventListener('click', () => changeSeason('end'));
+  element('undoSeason').addEventListener('click', () => changeSeason('undo'));
   element('copyGroupCode').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(group.code); status('Group code copied.'); }
     catch (error) { status('Select and copy the group code above.'); }
@@ -557,16 +611,20 @@ window.GoA = window.GoA || {};
     }
     if (backup.games.length > 1000) { status('Backups cannot contain more than 1,000 games.', true); return; }
     if (group !== target) { status('The group changed. Choose the backup again.', true); return; }
-    if (!window.confirm('Replace all games and player names in group ' + target.code + ' with ' + backup.games.length + ' games and ' + backup.playerNames.length + ' player names from this backup? This cannot be undone.')) return;
+    const seasonWarning = backup.currentSeason !== undefined && backup.currentSeason !== currentSeason()
+      ? ' This also changes the current season to Season ' + backup.currentSeason + '.' : '';
+    if (!window.confirm('Replace all games and player names in group ' + target.code + ' with ' + backup.games.length + ' games and ' + backup.playerNames.length + ' player names from this backup?' + seasonWarning + ' This cannot be undone.')) return;
     button.disabled = true;
     status('Restoring backup...');
     try {
       const restored = await request('/api/groups/' + encodeURIComponent(target.code) + '/backup', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(backup),
+        method: 'PUT', headers: { 'Content-Type': 'application/json', ...(target.creatorToken ? { 'X-Creator-Token': target.creatorToken } : {}) }, body: JSON.stringify(backup),
       });
       if (group === target) {
         group.games = restored.games;
         group.playerNames = restored.playerNames;
+        group.currentSeason = restored.currentSeason ?? currentSeason();
+        group.canUndoSeasonEnd = restored.canUndoSeasonEnd;
         resetHistoryFilters();
         renderGroup();
       }
@@ -581,6 +639,10 @@ window.GoA = window.GoA || {};
   }
   Object.keys(recordTabs).forEach(tab => element(tab + 'Tab').addEventListener('click', () => showRecordTab(tab)));
   element('dashboardPlayer').addEventListener('change', event => { dashboardPlayer = event.target.value; renderDashboard(); });
+  element('dashboardSeason').addEventListener('change', event => {
+    dashboardSeason = Number(event.target.value);
+    renderDashboard();
+  });
   element('recordsDashboardContent').addEventListener('change', async event => {
     if (event.target.id !== 'dashboardChampion') return;
     const name = GoA.getPlayerName();
@@ -684,7 +746,10 @@ window.GoA = window.GoA || {};
       const path = '/api/groups/' + encodeURIComponent(group.code) + '/games' + (editingGameId !== null ? '/' + encodeURIComponent(editingGameId) : '');
       const saved = await request(path, { method: editingGameId !== null ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ winner: form.elements.winner.value, winType: form.elements.winType.value, playedOn: form.elements.playedOn.value, players }) });
       if (editingGameId !== null) group.games = group.games.map(game => game.id === editingGameId ? saved : game);
-      else group.games.unshift(saved);
+      else {
+        group.games.unshift(saved);
+        if (saved.season === currentSeason()) group.canUndoSeasonEnd = false;
+      }
       renderGroup();
       selectView('group');
       await openGroup(group.code);

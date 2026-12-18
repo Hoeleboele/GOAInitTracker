@@ -27,6 +27,16 @@ app.use(express.json({ limit: '32kb' }));
 const groupCodePattern = /^[A-Z2-9]{8}$/;
 const maxBackupGames = 1000;
 const maxBackupBytes = 10 * 1024 * 1024;
+const maxSeason = 10000;
+
+const validSeason = value => Number.isInteger(value) && value >= 1 && value <= maxSeason;
+
+function seasonState(snapshot) {
+  return {
+    currentSeason: snapshot.get('currentSeason') ?? 1,
+    canUndoSeasonEnd: snapshot.get('canUndoSeasonEnd') === true,
+  };
+}
 
 function formatGroupPlayerName(value) {
   return value.replace(/\s+/g, '').replace(/^./u, first => first.toUpperCase());
@@ -113,17 +123,19 @@ app.get('/api/groups/:code', async (req, res) => {
   if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
   try {
     const group = db.collection('recordGroups').doc(code);
-    const groupSnapshot = await group.get();
+    const [groupSnapshot, games] = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      return [snapshot, snapshot.exists ? await transaction.get(group.collection('games').orderBy('createdAt', 'desc')) : null];
+    }, { readOnly: true });
     if (!groupSnapshot.exists) return res.status(404).json({ error: 'Group not found.' });
     const playerNames = groupSnapshot.get('playerNames');
     const creatorNames = groupSnapshot.get('creatorNames');
-    const games = await group.collection('games').orderBy('createdAt', 'desc').get();
     const viewer = normalizeGroupPlayerName(req.query.name);
     const requester = normalizeGroupPlayerName(req.query.requester);
     const sameName = value => !!value && typeof value === 'string' && value.toLowerCase() === viewer?.toLowerCase();
     const isMember = !!viewer && groupPlayerNames(playerNames).some(sameName);
     const joinRequests = groupPlayerNames(groupSnapshot.get('joinRequests'));
-    return res.json({ code, joinRequests: isMember ? joinRequests : [], pendingRequest: !!requester && joinRequests.some(value => value.toLowerCase() === requester.toLowerCase()), playerNames: groupPlayerNames(playerNames), dashboardPreferences: groupSnapshot.get('dashboardPreferences') || [], creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
+    return res.json({ code, ...seasonState(groupSnapshot), canManageSeasons: groupCreator(groupSnapshot, req.get('X-Creator-Token'), null), joinRequests: isMember ? joinRequests : [], pendingRequest: !!requester && joinRequests.some(value => value.toLowerCase() === requester.toLowerCase()), playerNames: groupPlayerNames(playerNames), dashboardPreferences: groupSnapshot.get('dashboardPreferences') || [], creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
       const game = doc.data();
       return { id: doc.id, ...game, players: game.players.map(player => ({ ...player, name: formatGroupPlayerName(player.name) })) };
     }) });
@@ -264,6 +276,36 @@ app.post('/api/groups/:code/manage-players', async (req, res) => {
   }
 });
 
+app.post('/api/groups/:code/season', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const { action, expectedSeason } = req.body || {};
+  if (!['end', 'undo'].includes(action) || !validSeason(expectedSeason)) {
+    return res.status(400).json({ error: 'Enter a valid season and action.' });
+  }
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      if (!groupCreator(snapshot, req.get('X-Creator-Token'), null)) return { error: 'Only the original group creator can manage seasons.', status: 403 };
+      const { currentSeason, canUndoSeasonEnd } = seasonState(snapshot);
+      if (currentSeason !== expectedSeason) return { error: 'The current season changed. Refresh the group and try again.', status: 409 };
+      if (action === 'undo' && !canUndoSeasonEnd) return { error: 'This season change cannot be undone. Refresh to see the current season.', status: 409 };
+      if (action === 'end' && currentSeason === maxSeason) return { error: 'This group has reached the season limit.', status: 409 };
+      const state = { currentSeason: currentSeason + (action === 'end' ? 1 : -1), canUndoSeasonEnd: action === 'end' };
+      transaction.update(group, state);
+      return state;
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
+  } catch (error) {
+    console.error('Group season change failed:', error);
+    return res.status(500).json({ error: 'Could not change the season. Refresh the group to check its current season.' });
+  }
+});
+
 function validRecordedPlayers(players) {
   return Array.isArray(players) && players.length >= 2 && players.length <= 10 && players.every(player =>
     player && normalizeGroupPlayerName(player.name) &&
@@ -276,6 +318,7 @@ function validRecordedPlayers(players) {
 function validateGroupBackup(backup) {
   if (!backup || backup.format !== 'goa-group-backup' || backup.version !== 1 ||
       !Array.isArray(backup.playerNames) || !Array.isArray(backup.games) ||
+      (backup.currentSeason !== undefined && !validSeason(backup.currentSeason)) ||
       backup.playerNames.some(name => !normalizeGroupPlayerName(name)) ||
       new Set(backup.playerNames.map(name => normalizeGroupPlayerName(name).toLowerCase())).size !== backup.playerNames.length) {
     return 'Invalid or unsupported group backup.';
@@ -285,6 +328,7 @@ function validateGroupBackup(backup) {
   for (const game of backup.games) {
     if (!game || typeof game.id !== 'string' || !game.id || game.id.includes('/') || game.id === '.' || game.id === '..' ||
         /^__.*__$/.test(game.id) || Buffer.byteLength(game.id, 'utf8') > 1500 || ids.has(game.id) ||
+        (game.season !== undefined && (!validSeason(game.season) || game.season > (backup.currentSeason ?? 1))) ||
         typeof game.createdAt !== 'string' || !Number.isFinite(Date.parse(game.createdAt)) ||
         !['blue', 'orange'].includes(game.winner) || !['kills', 'push', 'end-game-push'].includes(game.winType) ||
         !validRecordedPlayers(game.players)) {
@@ -307,11 +351,12 @@ app.get('/api/groups/:code/backup', async (req, res) => {
       if (!snapshot.exists) return null;
       const games = await transaction.get(group.collection('games'));
       return {
-        format: 'goa-group-backup', version: 1, playerNames: groupPlayerNames(snapshot.get('playerNames')),
+        format: 'goa-group-backup', version: 1, currentSeason: seasonState(snapshot).currentSeason, playerNames: groupPlayerNames(snapshot.get('playerNames')),
         games: games.docs.map(doc => {
           const game = doc.data();
           return {
             id: doc.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
+            ...(game.season !== undefined ? { season: game.season } : {}),
             players: Array.isArray(game.players) ? game.players.map(player => player && ({
               name: typeof player.name === 'string' ? formatGroupPlayerName(player.name) : player.name,
               champion: player.champion, team: player.team,
@@ -342,6 +387,7 @@ app.put('/api/groups/:code/backup', async (req, res) => {
   const playerNames = backup.playerNames.map(normalizeGroupPlayerName);
   const games = backup.games.map(game => ({
     id: game.id, createdAt: game.createdAt, winner: game.winner, winType: game.winType,
+    ...(game.season !== undefined ? { season: game.season } : {}),
     players: game.players.map(player => ({ name: normalizeGroupPlayerName(player.name), champion: player.champion, team: player.team })),
   }));
   try {
@@ -349,17 +395,24 @@ app.put('/api/groups/:code/backup', async (req, res) => {
     const gameCollection = group.collection('games');
     const result = await db.runTransaction(async transaction => {
       const snapshot = await transaction.get(group);
-      if (!snapshot.exists) return 'missing';
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      const previous = seasonState(snapshot);
+      const currentSeason = backup.currentSeason ?? previous.currentSeason;
+      if (currentSeason !== previous.currentSeason && !groupCreator(snapshot, req.get('X-Creator-Token'), null)) {
+        return { error: 'Only the original group creator can restore a backup that changes the current season.', status: 403 };
+      }
+      const canUndoSeasonEnd = previous.canUndoSeasonEnd && currentSeason === previous.currentSeason &&
+        !games.some(game => (game.season ?? 1) === currentSeason);
       const existing = await transaction.get(gameCollection);
       const obsolete = existing.docs.filter(doc => !ids.has(doc.id));
       obsolete.forEach(doc => transaction.delete(doc.ref));
       games.forEach(({ id, ...game }) => transaction.set(gameCollection.doc(id), game));
-      transaction.update(group, { playerNames });
-      return 'restored';
+      transaction.update(group, { playerNames, currentSeason, canUndoSeasonEnd });
+      return { currentSeason, canUndoSeasonEnd };
     });
-    if (result === 'missing') return res.status(404).json({ error: 'Group not found.' });
+    if (result.error) return res.status(result.status).json({ error: result.error });
     games.sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
-    return res.json({ playerNames, games });
+    return res.json({ playerNames, games, ...result });
   } catch (error) {
     console.error('Group restore failed:', error);
     return res.status(500).json({ error: 'Could not confirm group restore. Refresh the group and check its contents.' });
@@ -404,12 +457,15 @@ async function saveRecordedGame(req, res) {
     const doc = group.collection('games').doc();
     const created = await db.runTransaction(async transaction => {
       const snapshot = await transaction.get(group);
-      if (!snapshot.exists) return false;
-      transaction.set(doc, game);
-      return true;
+      if (!snapshot.exists) return null;
+      const { currentSeason, canUndoSeasonEnd } = seasonState(snapshot);
+      const saved = { ...game, season: currentSeason };
+      if (canUndoSeasonEnd) transaction.update(group, { canUndoSeasonEnd: false });
+      transaction.set(doc, saved);
+      return saved;
     });
     if (!created) return res.status(404).json({ error: 'Group not found.' });
-    return res.status(201).json({ id: doc.id, ...game });
+    return res.status(201).json({ id: doc.id, ...created });
   } catch (error) {
     console.error('Game save failed:', error);
     return res.status(500).json({ error: 'Could not save game. Please try again.' });
