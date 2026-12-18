@@ -290,6 +290,11 @@ input  { font-family: inherit; outline: none; }
 .admin-row-main { display: grid; gap: 2px; min-width: 0; }
 .admin-row-main small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .admin-row button { flex: 0 0 auto; }
+.admin-row-actions { display: flex; flex: 0 0 auto; gap: 8px; }
+.admin-confirm p { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.admin-confirm input { box-sizing: border-box; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
+.admin-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.admin-confirm-actions button:disabled { opacity: .5; cursor: not-allowed; }
 .admin-merge { display: grid; gap: 12px; max-width: 640px; margin-bottom: 24px; }
 .admin-merge label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .admin-merge input[type="text"] { min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }

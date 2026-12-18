@@ -558,6 +558,20 @@ app.get('/api/admin/groups/:code', async (req, res) => {
   }
 });
 
+app.delete('/api/admin/groups/:code', async (req, res) => {
+  const group = adminGroupRef(req, res);
+  if (!group) return;
+  try {
+    if (!(await group.get()).exists) return res.status(404).json({ error: 'Group not found.' });
+    // Deletes the group document together with all of its games.
+    await db.recursiveDelete(group);
+    return res.json({ deleted: group.id });
+  } catch (error) {
+    console.error('Admin group deletion failed:', error);
+    return res.status(500).json({ error: 'Could not delete group.' });
+  }
+});
+
 app.post('/api/admin/groups/:code/remove-player', async (req, res) => {
   const group = adminGroupRef(req, res);
   if (!group) return;

@@ -16,7 +16,7 @@ async function withRecordsApi(run, env = {}) {
         },
         doc(code) {
           return {
-            code,
+            code, id: code,
             async create(data) {
               if (documents.has(code)) throw Object.assign(new Error('exists'), { code: 6 });
               documents.set(code, { ...data });
@@ -54,6 +54,10 @@ async function withRecordsApi(run, env = {}) {
           };
         },
       };
+    },
+    async recursiveDelete(ref) {
+      documents.delete(ref.code);
+      games.delete(ref.code);
     },
     async runTransaction(callback) {
       return callback({
@@ -297,7 +301,7 @@ test('season rollover requires the owner token, preserves game seasons, and only
   });
 });
 
-test('admin API requires the admin token and can list groups, remove and merge players, and delete matches', async () => {
+test('admin API requires the admin token and can list and delete groups, remove and merge players, and delete matches', async () => {
   const adminToken = 'a'.repeat(40);
   await withRecordsApi(async ({ documents, games, origin }) => {
     async function admin(url, body, method = body === undefined ? 'GET' : 'POST', auth = adminToken) {
@@ -339,6 +343,12 @@ test('admin API requires the admin token and can list groups, remove and merge p
     const detail = await admin('/groups/abcdefgh');
     expect(detail.data.code).toBe('ABCDEFGH');
     expect(detail.data.games.map(saved => saved.id)).toEqual(['0', '2']);
+
+    expect((await admin('/groups/MISSING2', undefined, 'DELETE')).status).toBe(404);
+    expect((await admin('/groups/abcdefgh', undefined, 'DELETE')).data).toEqual({ deleted: 'ABCDEFGH' });
+    expect(documents.has('ABCDEFGH')).toBe(false);
+    expect(games.has('ABCDEFGH')).toBe(false);
+    expect((await admin('/groups')).data.groups.map(group => group.code)).toEqual(['OTHER234']);
   }, { ADMIN_TOKEN: adminToken });
 
   await withRecordsApi(async ({ origin }) => {

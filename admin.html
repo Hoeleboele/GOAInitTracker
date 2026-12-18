@@ -41,7 +41,10 @@
             <span class="records-code" id="adminGroupCode"></span>
             <span class="records-season" id="adminGroupSeason"></span>
           </div>
-          <button class="btn btn-sm btn-ghost" id="adminBack" type="button">← All groups</button>
+          <div class="records-header-actions">
+            <button class="btn btn-sm btn-danger" id="adminDeleteGroup" type="button">Delete group</button>
+            <button class="btn btn-sm btn-ghost" id="adminBack" type="button">← All groups</button>
+          </div>
         </div>
 
         <div class="records-list-heading"><span>PLAYERS</span></div>
@@ -63,6 +66,19 @@
       </section>
     </main>
   </div>
+  <dialog id="adminConfirm" class="records-modal admin-confirm" aria-labelledby="adminConfirmTitle">
+    <form method="dialog">
+      <h3 id="adminConfirmTitle"></h3>
+      <p id="adminConfirmMessage"></p>
+      <label id="adminConfirmTypeLabel" hidden><span id="adminConfirmTypeHint"></span>
+        <input type="text" id="adminConfirmInput" autocomplete="off" spellcheck="false" />
+      </label>
+      <div class="admin-confirm-actions">
+        <button class="btn btn-sm btn-ghost" type="submit" value="cancel">Cancel</button>
+        <button class="btn btn-sm btn-danger" id="adminConfirmOk" type="submit" value="confirm"></button>
+      </div>
+    </form>
+  </dialog>
   <script src="js/constants.js"></script>
   <script src="js/admin.js"></script>
 </body>

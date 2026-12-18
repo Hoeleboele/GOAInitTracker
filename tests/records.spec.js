@@ -1634,7 +1634,7 @@ test('reconnect uses the saved main-menu name', async ({ page }) => {
   const attempt = await page.evaluate(() => window.reconnectAttempt);
   expect(attempt).toEqual({ code: 'ABCD', options: { reuseId: true }, name: 'Current Name' });
 });
-test('admin panel signs in with a token and manages groups, players and matches', async ({ page }) => {
+test('admin panel signs in with a token and manages groups, players and matches after confirmation', async ({ page }) => {
   const group = { code: 'ABCDEFGH', createdAt: '2026-01-01T00:00:00.000Z', currentSeason: 1, playerNames: ['Alice', 'Bob'], creatorNames: ['Alice'], joinRequests: [],
     games: [{ id: 'g1', createdAt: '2026-06-01T12:00:00.000Z', season: 1, winner: 'blue', winType: 'kills', players: [
       { name: 'Ali', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }] }] };
@@ -1648,7 +1648,6 @@ test('admin panel signs in with a token and manages groups, players and matches'
     if (url.endsWith('/merge-players')) return route.fulfill({ json: { renamedGames: 1 } });
     return route.fulfill({ json: request.method() === 'GET' ? group : {} });
   });
-  page.on('dialog', dialog => dialog.accept());
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'admin.html')).href);
   await page.fill('#adminToken', 'y'.repeat(32));
   await page.click('#adminLogin button');
@@ -1662,17 +1661,37 @@ test('admin panel signs in with a token and manages groups, players and matches'
   await expect(page.locator('#adminPlayerList [data-player]')).toHaveText([/Ali.*1 game\(s\).*not in group/, /Alice.*creator/, /Bob/]);
   await expect(page.locator('[data-player="Ali"] button')).toHaveCount(0);
 
+  const confirmDialog = page.locator('#adminConfirm');
   await page.locator('#adminMergeSources').getByLabel('Ali', { exact: true }).check();
   await page.fill('#adminMergeTarget', 'Alice');
   await page.click('#adminMergeForm button');
+  await expect(confirmDialog).toContainText('Merge Ali into Alice?');
+  await confirmDialog.getByRole('button', { name: 'Merge players' }).click();
   await expect(page.locator('#adminStatus')).toHaveText('Merged into Alice. 1 game(s) updated.');
   await page.locator('[data-player="Bob"]').getByRole('button', { name: 'Remove from group' }).click();
+  await confirmDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirmDialog).toBeHidden();
+  await page.locator('[data-player="Bob"]').getByRole('button', { name: 'Remove from group' }).click();
+  await confirmDialog.getByRole('button', { name: 'Remove player' }).click();
   await expect(page.locator('#adminStatus')).toHaveText('Bob was removed from the group.');
   await page.locator('[data-game-id="g1"]').getByRole('button', { name: 'Delete match' }).click();
+  await confirmDialog.getByRole('button', { name: 'Delete match' }).click();
   await expect(page.locator('#adminStatus')).toHaveText('Match deleted.');
+
+  await page.click('#adminDeleteGroup');
+  await expect(confirmDialog).toContainText('Delete group ABCDEFGH?');
+  const deleteGroup = confirmDialog.getByRole('button', { name: 'Delete group' });
+  await expect(deleteGroup).toBeDisabled();
+  await page.fill('#adminConfirmInput', 'ABCD');
+  await expect(deleteGroup).toBeDisabled();
+  await page.fill('#adminConfirmInput', 'abcdefgh');
+  await deleteGroup.click();
+  await expect(page.locator('#adminStatus')).toHaveText('Group ABCDEFGH was deleted.');
+  await expect(page.locator('#adminGroups')).toBeVisible();
   expect(requests.filter(([method]) => method !== 'GET').map(([method, url, , body]) => [method, url, body])).toEqual([
     ['POST', '/api/admin/groups/ABCDEFGH/merge-players', { sources: ['Ali'], target: 'Alice' }],
     ['POST', '/api/admin/groups/ABCDEFGH/remove-player', { name: 'Bob' }],
     ['DELETE', '/api/admin/groups/ABCDEFGH/games/g1', null],
+    ['DELETE', '/api/admin/groups/ABCDEFGH', null],
   ]);
 });

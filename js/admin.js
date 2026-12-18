@@ -63,6 +63,34 @@
     return isNaN(date) ? '—' : date.toISOString().slice(0, 10);
   }
 
+  // Resolves true only when the admin clicks the confirm button (and typed `typeToConfirm`, if given).
+  function confirmAction(options) {
+    var dialog = $('adminConfirm');
+    var input = $('adminConfirmInput');
+    var ok = $('adminConfirmOk');
+    var required = options.typeToConfirm || '';
+    var matches = function () { return input.value.trim().toUpperCase() === required.toUpperCase(); };
+    $('adminConfirmTitle').textContent = options.title;
+    $('adminConfirmMessage').textContent = options.message;
+    $('adminConfirmTypeLabel').hidden = !required;
+    $('adminConfirmTypeHint').textContent = required ? 'Type ' + required + ' to confirm' : '';
+    ok.textContent = options.confirmLabel;
+    input.value = '';
+    ok.disabled = !!required;
+    input.oninput = function () { ok.disabled = !matches(); };
+    input.onkeydown = function (event) {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      if (matches()) dialog.close('confirm');
+    };
+    dialog.returnValue = '';
+    return new Promise(function (resolve) {
+      dialog.addEventListener('close', function () { resolve(dialog.returnValue === 'confirm'); }, { once: true });
+      dialog.showModal();
+      (required ? input : dialog.querySelector('button[value="cancel"]')).focus();
+    });
+  }
+
   async function loadGroups() {
     setStatus('Loading groups…');
     var data = await api('/groups');
@@ -76,7 +104,10 @@
             group.gameCount + ' game(s) · ' + group.playerNames.length + ' player(s)' }),
           el('small', { textContent: group.playerNames.join(', ') }),
         ]),
-        el('button', { className: 'btn btn-sm btn-secondary', type: 'button', textContent: 'Open', onclick: function () { run(openGroup, group.code); } }),
+        el('div', { className: 'admin-row-actions' }, [
+          el('button', { className: 'btn btn-sm btn-secondary', type: 'button', textContent: 'Open', onclick: function () { run(openGroup, group.code); } }),
+          el('button', { className: 'btn btn-sm btn-danger', type: 'button', textContent: 'Delete', onclick: function () { run(deleteGroup, group); } }),
+        ]),
       ]));
     });
     $('adminGroupCount').textContent = data.groups.length + ' group(s)';
@@ -153,15 +184,40 @@
     $('adminGameCount').textContent = group.games.length + ' match(es)';
   }
 
+  async function deleteGroup(group) {
+    var games = group.gameCount !== undefined ? group.gameCount : group.games.length;
+    var confirmed = await confirmAction({
+      title: 'Delete group ' + group.code + '?',
+      message: 'This permanently deletes the group, its ' + group.playerNames.length + ' player(s) and all ' + games +
+        ' match(es). This cannot be undone.',
+      confirmLabel: 'Delete group',
+      typeToConfirm: group.code,
+    });
+    if (!confirmed) return;
+    await api('/groups/' + encodeURIComponent(group.code), { method: 'DELETE' });
+    await loadGroups();
+    setStatus('Group ' + group.code + ' was deleted.');
+  }
+
   async function removePlayer(name) {
-    if (!confirm('Remove ' + name + ' from group ' + currentGroup.code + '? Their recorded games are kept.')) return;
+    var confirmed = await confirmAction({
+      title: 'Remove ' + name + '?',
+      message: 'Remove ' + name + ' from group ' + currentGroup.code + '? Their recorded games are kept.',
+      confirmLabel: 'Remove player',
+    });
+    if (!confirmed) return;
     await api('/groups/' + currentGroup.code + '/remove-player', { method: 'POST', body: { name: name } });
     await openGroup(currentGroup.code);
     setStatus(name + ' was removed from the group.');
   }
 
   async function deleteGame(game) {
-    if (!confirm('Permanently delete the match from ' + formatDate(game.createdAt) + '? This cannot be undone.')) return;
+    var confirmed = await confirmAction({
+      title: 'Delete match?',
+      message: 'Permanently delete the match from ' + formatDate(game.createdAt) + '? This cannot be undone.',
+      confirmLabel: 'Delete match',
+    });
+    if (!confirmed) return;
     await api('/groups/' + currentGroup.code + '/games/' + encodeURIComponent(game.id), { method: 'DELETE' });
     await openGroup(currentGroup.code);
     setStatus('Match deleted.');
@@ -176,7 +232,12 @@
       setStatus('Select at least one name to merge and a different name to keep.');
       return;
     }
-    if (!confirm('Merge ' + sources.join(', ') + ' into ' + target + '? This rewrites their games and cannot be undone.')) return;
+    var confirmed = await confirmAction({
+      title: 'Merge players?',
+      message: 'Merge ' + sources.join(', ') + ' into ' + target + '? This rewrites their games and cannot be undone.',
+      confirmLabel: 'Merge players',
+    });
+    if (!confirmed) return;
     var result = await api('/groups/' + currentGroup.code + '/merge-players', { method: 'POST', body: { sources: sources, target: target } });
     await openGroup(currentGroup.code);
     setStatus('Merged into ' + target + '. ' + result.renamedGames + ' game(s) updated.');
@@ -202,6 +263,7 @@
       run(currentGroup ? openGroup : loadGroups, currentGroup && currentGroup.code);
     });
     $('adminBack').addEventListener('click', function () { run(loadGroups); });
+    $('adminDeleteGroup').addEventListener('click', function () { run(deleteGroup, currentGroup); });
     $('adminMergeForm').addEventListener('submit', function (event) { run(mergePlayers, event); });
     if (token()) run(loadGroups);
     else showSection('login');

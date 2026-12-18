@@ -8,7 +8,7 @@ Game records require the server to be deployed with `FIREBASE_SERVICE_ACCOUNT` s
 
 ### Admin panel
 
-`admin.html` (not linked from the app) lets the site owner view every group, remove players from a group (their games are kept), merge several player names into one (all their games are renamed; merging is refused if a game contains more than one of the selected names), and permanently delete matches. Access is enforced by the server: set the `ADMIN_TOKEN` environment variable to a random secret of at least 32 characters and sign in on `admin.html` with it. The admin API (`/api/admin/*`) is disabled when `ADMIN_TOKEN` is unset or too short. The token is kept only in the browser tab's session storage.
+`admin.html` (not linked from the app) lets the site owner view every group, remove players from a group (their games are kept), merge several player names into one (all their games are renamed; merging is refused if a game contains more than one of the selected names), and permanently delete matches or whole groups (including all their matches). Every destructive action asks for confirmation first; deleting a group also requires typing its code. Access is enforced by the server: set the `ADMIN_TOKEN` environment variable to a random secret of at least 32 characters and sign in on `admin.html` with it. The admin API (`/api/admin/*`) is disabled when `ADMIN_TOKEN` is unset or too short. The token is kept only in the browser tab's session storage.
 
 Expand **Group players** to view and manage the roster. The **Champion stats** tab shows games played and win rates for each champion across all group games, regardless of who played them.
 
