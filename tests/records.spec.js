@@ -4,30 +4,48 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-test('game records opens on the dashboard and preserves tab selection when refreshed', async ({ page }) => {
-  const game = {
-    id: 'one', createdAt: '2026-06-29T12:00:00.000Z', winner: 'blue', winType: 'kills',
+test('game records opens on the group home with the last three matches and preserves tab selection when refreshed', async ({ page }) => {
+  const games = ['26', '29', '27', '28'].map((day, index) => ({
+    id: 'game-' + day, createdAt: '2026-06-' + day + 'T12:00:00.000Z', winner: index % 2 ? 'orange' : 'blue', winType: 'kills',
     players: [
       { name: 'Alice', champion: 'arien', team: 'blue' },
       { name: 'Bob', champion: 'bain', team: 'orange' },
     ],
-  };
+  }));
   await page.route('**/api/groups**', route => {
     if (new URL(route.request().url()).pathname.endsWith('/players')) {
       return route.fulfill({ json: { playerNames: ['Alice'], added: false } });
     }
-    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games: [game] } });
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games } });
   });
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.fill('#nameInput', 'Alice');
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('#joinGroupForm button');
-  await expect(page.getByRole('tab')).toHaveText(['My dashboard', 'Player stats', 'Champion stats', 'Match history']);
-  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#recordsDashboard')).toBeVisible();
-  await expect(page.locator('#dashboardPlayer')).toHaveValue('alice');
+  await expect(page.locator('.records-tabs').getByRole('tab')).toHaveText(['Home', 'My dashboard', 'Player stats', 'Champion stats', 'Match history']);
+  await expect(page.locator('#homeTab')).toHaveAttribute('aria-selected', 'true');
+  const home = page.locator('#recordsHomePanel');
+  await expect(home).toBeVisible();
+  await expect(home.locator('#recordsTotalGames')).toHaveText('4');
+  await expect(home.locator('#recordsBlueRate')).toHaveText('50%');
+  await expect(home.locator('.records-list-heading')).toContainText('LAST 3 MATCHES');
+  await expect(home.locator('[data-home-game]')).toHaveCount(3);
+  expect(await home.locator('[data-home-game]').evaluateAll(cards => cards.map(card => card.dataset.homeGame))).toEqual(['game-29', 'game-28', 'game-27']);
+  await expect(page.locator('#recordsDashboard')).toBeHidden();
   await expect(page.locator('#recordsHistory')).toBeHidden();
+
+  await page.click('#dashboardTab');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('alice');
+  await expect(home).toBeHidden();
+  await page.click('#homeTab');
+  await home.getByRole('button', { name: 'View all matches' }).click();
+  await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(4);
+  await page.click('#homeTab');
+  await home.locator('[data-home-game="game-29"]').getByRole('button', { name: 'Edit game' }).click();
+  await expect(page.locator('#gameFormTitle')).toBeVisible();
+  await page.click('#cancelGame');
 
   await page.click('#historyTab');
   await page.click('#refreshRecords');
@@ -36,8 +54,8 @@ test('game records opens on the dashboard and preserves tab selection when refre
   await page.click('#recordsHome');
   await page.click('#btnRecords');
   await page.click('#joinGroupForm button');
-  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#recordsDashboard')).toBeVisible();
+  await expect(page.locator('#homeTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(home).toBeVisible();
 });
 
 test('Elo placements and team ratings replay deterministically after history changes', async ({ page }) => {
@@ -570,11 +588,15 @@ test('player dashboard derives group results and opens matches from history', as
   await expect(backdrop).toHaveAttribute('alt', '');
   await expect(backdrop).toHaveCSS('opacity', '0.16');
   await expect.poll(() => backdrop.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+  await dashboard.getByRole('tab', { name: 'Champions' }).click();
   await expect(dashboard.locator('.records-champion-total', { hasText: 'Arien' })).toContainText('3 wins / 4 games');
   await expect(dashboard.locator('.records-champion-total', { hasText: 'Arien' })).toContainText('75%');
+  await dashboard.getByRole('tab', { name: 'Players' }).click();
   await expect(dashboard.locator('.records-dashboard-row', { hasText: 'Bob' })).toContainText('3 wins / 6 games (50%)');
   await expect(dashboard.locator('.records-stat', { hasText: 'Carol' })).toContainText('6 games · 3 wins · 3 losses');
   await expect(dashboard.locator('.records-stat', { hasText: 'Carol' })).toContainText('50%');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await dashboard.getByRole('tab', { name: 'Overview' }).click();
   await expect(dashboard.locator('[data-dashboard-game]:visible')).toHaveCount(3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -652,6 +674,7 @@ test('dashboard ranks teammates by shared games, wins and losses within the sele
   await page.click('#joinGroupForm button');
   await page.click('#dashboardTab');
 
+  await page.locator('#recordsDashboardContent').getByRole('tab', { name: 'Players' }).click();
   const teammates = page.locator('#recordsDashboardContent details').filter({ has: page.locator('summary', { hasText: 'Teammates' }) });
   const rows = teammates.locator('.records-stat:visible');
   await expect(rows.locator('strong')).toHaveText(['CA ROL', 'Dana', 'Eve']);
@@ -708,6 +731,23 @@ test('dashboard sections collapse and list previews expand independently within 
   await page.click('#dashboardTab');
 
   const dashboard = page.locator('#recordsDashboardContent');
+  const views = dashboard.getByRole('tab');
+  const sectionTitles = dashboard.locator('.records-dashboard-section:visible > summary h3');
+  await expect(views).toHaveText(['Overview', 'Champions', 'Players', 'Trends']);
+  await expect(views.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(dashboard.locator('.records-summary-card')).toHaveCount(4);
+  await expect(sectionTitles).toHaveText(['Recent form', 'Recent games', 'Elo over time']);
+  await views.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(views.nth(1)).toBeFocused();
+  await expect(sectionTitles).toHaveText(['Champion pool', 'Champion matchup heatmap']);
+  await page.keyboard.press('End');
+  await expect(sectionTitles).toHaveText(['Winning and losing streaks', 'Weekday activity heatmap']);
+  await dashboard.getByRole('tab', { name: 'Players' }).click();
+  await expect(dashboard.getByRole('tab', { name: 'Players' })).toHaveAttribute('aria-selected', 'true');
+  await expect(sectionTitles).toHaveText(['Teammates', 'Rivalries', 'Team size']);
+  await expect(dashboard.locator('.records-summary-card')).toHaveCount(4);
+
   const champions = dashboard.locator('details').filter({ has: page.locator('summary', { hasText: 'Champion pool' }) });
   const rivals = dashboard.locator('details').filter({ has: page.locator('summary', { hasText: 'Rivalries' }) });
   const championNames = champions.locator('.records-champion-total:visible strong');
@@ -715,27 +755,33 @@ test('dashboard sections collapse and list previews expand independently within 
   await expect(rivalNames).toHaveText(['Rival 5']);
   await expect(dashboard.getByRole('button', { name: 'Load more' })).toHaveCount(0);
   await page.selectOption('#dashboardSeason', '1');
-  await expect(championNames).toHaveText(['Arien', 'Bain', 'Brogan']);
+  await expect(dashboard.getByRole('tab', { name: 'Players' })).toHaveAttribute('aria-selected', 'true');
   await expect(rivalNames).toHaveText(['Rival 1', 'Rival 2', 'Rival 3']);
+  await dashboard.getByRole('tab', { name: 'Champions' }).click();
+  await expect(championNames).toHaveText(['Arien', 'Bain', 'Brogan']);
 
   await champions.getByRole('button', { name: 'Load more' }).click();
   await expect(championNames).toHaveText(['Arien', 'Bain', 'Brogan', 'Cutter']);
+  await dashboard.getByRole('tab', { name: 'Players' }).click();
   await expect(rivalNames).toHaveCount(3);
+  await dashboard.getByRole('tab', { name: 'Champions' }).click();
+  await expect(championNames).toHaveCount(4);
   await champions.getByRole('button', { name: 'Show less' }).click();
   await expect(championNames).toHaveCount(3);
 
+  await dashboard.getByRole('tab', { name: 'Players' }).click();
   await rivals.getByRole('button', { name: 'Load more' }).click();
   await expect(rivalNames).toHaveText(['Rival 1', 'Rival 2', 'Rival 3', 'Rival 4']);
   const header = rivals.locator('summary');
   await header.press('Enter');
   await expect(rivalNames).toHaveCount(0);
   await expect(rivals.getByRole('button', { name: 'Show less' })).toBeHidden();
-  await expect(championNames).toHaveCount(3);
   await header.press('Enter');
   await expect(rivalNames).toHaveCount(4);
   await rivals.getByRole('button', { name: 'Show less' }).click();
   await expect(rivalNames).toHaveCount(3);
 
+  await dashboard.getByRole('tab', { name: 'Overview' }).click();
   const recentGames = dashboard.locator('details').filter({ has: page.locator('summary', { hasText: 'Recent games' }) });
   await recentGames.getByRole('button', { name: 'Load more' }).click();
   await expect(recentGames.locator('[data-dashboard-game]:visible')).toHaveCount(4);
@@ -803,6 +849,57 @@ test('dashboard charts Elo, splits team sizes and filters by time range', async 
   await expect(chart).toHaveCount(0);
 });
 
+test('dashboard charts streaks, weekday activity and opposing champions for the selected period', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.clock.setFixedTime(new Date('2026-07-05T00:00:00Z'));
+  const game = (day, winner, secondOpponent = false) => ({
+    id: 'game-' + day, createdAt: '2026-06-' + day + 'T00:30:00Z', winner, winType: 'kills',
+    players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' },
+      { name: 'Carol', champion: 'cutter', team: 'blue' },
+      { name: 'Bob', champion: 'bain', team: 'orange' },
+      ...(secondOpponent ? [{ name: 'Dana', champion: 'brogan', team: 'orange' }] : []),
+    ],
+  });
+  const games = [game('14', 'blue', true), game('02', 'blue'), game('08', 'blue'),
+    game('09', 'orange', true), game('10', 'orange'), game('01', 'blue')];
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games } }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+  const dashboard = page.locator('#recordsDashboardContent');
+  const streaks = page.getByRole('img', { name: /^Streaks from oldest game/ });
+  const activity = page.getByRole('table', { name: 'Games played by weekday' });
+  const matchups = page.getByRole('table', { name: 'Results against opposing champions' });
+
+  await dashboard.getByRole('tab', { name: 'Trends' }).click();
+  await expect(streaks).toHaveAttribute('aria-label', /Longest win streak: 3 .* Longest loss streak: 2/);
+  await expect(streaks.locator('title')).toHaveText([
+    /Win streak of 1$/, /Win streak of 2$/, /Win streak of 3$/, /Loss streak of 1$/, /Loss streak of 2$/, /Win streak of 1$/,
+  ]);
+  await expect(activity.getByRole('columnheader')).toHaveText(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+  await expect(activity.getByRole('cell')).toHaveText(['2', '2', '1', '0', '0', '0', '1']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await dashboard.getByRole('tab', { name: 'Champions' }).click();
+  await expect(matchups.getByRole('row', { name: 'Bain 4 2' })).toBeVisible();
+  await expect(matchups.getByRole('row', { name: 'Brogan 1 1' })).toBeVisible();
+  await expect(matchups.getByRole('rowheader')).toHaveText(['Bain', 'Brogan']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.selectOption('#dashboardRange', 'month');
+  await expect(matchups.getByRole('row', { name: 'Bain 2 2' })).toBeVisible();
+  await dashboard.getByRole('tab', { name: 'Trends' }).click();
+  await expect(streaks).toHaveAttribute('aria-label', /Longest win streak: 1 .* Longest loss streak: 2/);
+  await expect(streaks.locator('title')).toHaveCount(4);
+  await expect(activity.getByRole('cell')).toHaveText(['1', '1', '1', '0', '0', '0', '1']);
+  await dashboard.getByRole('tab', { name: 'Champions' }).click();
+  await page.selectOption('#dashboardPlayer', 'bob');
+  await expect(matchups.getByRole('rowheader')).toHaveText(['Arien', 'Cutter']);
+});
+
 test('dashboard champion preferences persist and only the named player can edit them', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
   let preferences = [];
@@ -838,43 +935,63 @@ test('dashboard champion preferences persist and only the named player can edit 
     await openDashboard(page);
     const icon = page.locator('.records-dashboard-champion img');
     const backdrop = page.locator('.records-dashboard-backdrop');
-    await expect(page.locator('#dashboardChampion')).toHaveValue('');
-    await page.selectOption('#dashboardChampion', 'brogan');
+    const settingsButton = page.getByRole('button', { name: 'Dashboard settings' });
+    const settings = page.getByRole('dialog', { name: 'Dashboard settings' });
+    const champion = settings.getByLabel('Dashboard champion');
+    await expect(settings).toBeHidden();
+    await expect(page.locator('.records-dashboard-rating').getByLabel('Dashboard champion')).toHaveCount(0);
+    await settingsButton.click();
+    await expect(settings).toBeVisible();
+    await expect(champion).toBeFocused();
+    await expect(champion).toHaveValue('');
+    await champion.selectOption('brogan');
+    await expect(settings).toContainText('Saved.');
+    await expect(settings).toBeVisible();
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
     await expect(backdrop).toHaveAttribute('src', 'avatars_full/brogan.webp');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+    await expect(settingsButton).toBeFocused();
 
     games.forEach(game => { game.players[0].champion = 'cutter'; });
     await page.click('#refreshRecords');
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
-    await expect(page.locator('#dashboardChampion')).toHaveValue('brogan');
+    await settingsButton.click();
+    await expect(champion).toHaveValue('brogan');
+    await settings.getByRole('button', { name: 'Close dashboard settings' }).click();
+    await expect(settings).toBeHidden();
     await page.selectOption('#dashboardPlayer', 'bob');
-    await expect(page.locator('#dashboardChampion')).toHaveCount(0);
+    await expect(settingsButton).toHaveCount(0);
     await page.selectOption('#dashboardPlayer', 'alice');
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
 
     const otherPage = await context.newPage();
     await openDashboard(otherPage, true);
     await expect(otherPage.locator('.records-dashboard-champion img')).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
-    await expect(otherPage.locator('#dashboardChampion')).toHaveCount(0);
+    await expect(otherPage.getByRole('button', { name: 'Dashboard settings' })).toHaveCount(0);
     await otherPage.close();
     await openDashboard(page);
-    await expect(page.locator('#dashboardChampion')).toHaveValue('brogan');
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
+    await settingsButton.click();
+    await expect(champion).toHaveValue('brogan');
 
     failSave = true;
-    await page.selectOption('#dashboardChampion', 'bain');
+    await champion.selectOption('bain');
     await expect(page.locator('#recordsStatus')).toContainText('Could not save dashboard preference');
-    await expect(page.locator('#dashboardChampion')).toHaveValue('brogan');
+    await expect(settings).toContainText('Could not save dashboard preference');
+    await expect(champion).toHaveValue('brogan');
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
     failSave = false;
-    await page.selectOption('#dashboardChampion', '');
+    await champion.selectOption('');
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Cutter.webp');
     await expect(backdrop).toHaveAttribute('src', 'avatars_full/cutter.webp');
+    await page.keyboard.press('Escape');
     games.forEach(game => { game.players[0].champion = 'arien'; });
     await page.click('#refreshRecords');
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Arien.webp');
-    await expect(page.locator('#dashboardChampion')).toHaveValue('');
+    await settingsButton.click();
+    await expect(champion).toHaveValue('');
   } finally { await context.close(); }
 });
 
@@ -1345,7 +1462,8 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await expect(page.locator('#recordsSpectatorNotice')).toBeHidden();
   await expect(page.locator('#showGameForm')).toBeVisible();
   await expect(page.locator('#addGroupPlayerForm')).toBeVisible();
-  await expect(page.locator('[data-edit-game]')).toHaveCount(1);
+  await expect(page.locator('#recordsHistory [data-edit-game]')).toHaveCount(1);
+  await expect(page.locator('#recordsHomePanel [data-edit-game]')).toHaveCount(1);
   expect(requests.some(request => request.method === 'POST' && request.url.endsWith('/players'))).toBe(true);
   await page.click('#recordsHome');
   await page.fill('#nameInput', '  ');
@@ -1515,4 +1633,46 @@ test('reconnect uses the saved main-menu name', async ({ page }) => {
   await page.click('#btnReconnect');
   const attempt = await page.evaluate(() => window.reconnectAttempt);
   expect(attempt).toEqual({ code: 'ABCD', options: { reuseId: true }, name: 'Current Name' });
+});
+test('admin panel signs in with a token and manages groups, players and matches', async ({ page }) => {
+  const group = { code: 'ABCDEFGH', createdAt: '2026-01-01T00:00:00.000Z', currentSeason: 1, playerNames: ['Alice', 'Bob'], creatorNames: ['Alice'], joinRequests: [],
+    games: [{ id: 'g1', createdAt: '2026-06-01T12:00:00.000Z', season: 1, winner: 'blue', winType: 'kills', players: [
+      { name: 'Ali', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }] }] };
+  const requests = [];
+  await page.route('**/api/admin/**', route => {
+    const request = route.request();
+    const url = new URL(request.url()).pathname;
+    requests.push([request.method(), url, request.headers().authorization, request.postDataJSON()]);
+    if (request.headers().authorization !== 'Bearer ' + 'x'.repeat(32)) return route.fulfill({ status: 401, json: { error: 'Admin access required.' } });
+    if (url.endsWith('/admin/groups')) return route.fulfill({ json: { groups: [{ ...group, gameCount: 1 }] } });
+    if (url.endsWith('/merge-players')) return route.fulfill({ json: { renamedGames: 1 } });
+    return route.fulfill({ json: request.method() === 'GET' ? group : {} });
+  });
+  page.on('dialog', dialog => dialog.accept());
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'admin.html')).href);
+  await page.fill('#adminToken', 'y'.repeat(32));
+  await page.click('#adminLogin button');
+  await expect(page.locator('#adminStatus')).toHaveText('Invalid admin token.');
+  await expect(page.locator('#adminLogin')).toBeVisible();
+
+  await page.fill('#adminToken', 'x'.repeat(32));
+  await page.click('#adminLogin button');
+  await page.locator('[data-group-code="ABCDEFGH"]').getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('#adminGroupCode')).toHaveText('ABCDEFGH');
+  await expect(page.locator('#adminPlayerList [data-player]')).toHaveText([/Ali.*1 game\(s\).*not in group/, /Alice.*creator/, /Bob/]);
+  await expect(page.locator('[data-player="Ali"] button')).toHaveCount(0);
+
+  await page.locator('#adminMergeSources').getByLabel('Ali', { exact: true }).check();
+  await page.fill('#adminMergeTarget', 'Alice');
+  await page.click('#adminMergeForm button');
+  await expect(page.locator('#adminStatus')).toHaveText('Merged into Alice. 1 game(s) updated.');
+  await page.locator('[data-player="Bob"]').getByRole('button', { name: 'Remove from group' }).click();
+  await expect(page.locator('#adminStatus')).toHaveText('Bob was removed from the group.');
+  await page.locator('[data-game-id="g1"]').getByRole('button', { name: 'Delete match' }).click();
+  await expect(page.locator('#adminStatus')).toHaveText('Match deleted.');
+  expect(requests.filter(([method]) => method !== 'GET').map(([method, url, , body]) => [method, url, body])).toEqual([
+    ['POST', '/api/admin/groups/ABCDEFGH/merge-players', { sources: ['Ali'], target: 'Alice' }],
+    ['POST', '/api/admin/groups/ABCDEFGH/remove-player', { name: 'Bob' }],
+    ['DELETE', '/api/admin/groups/ABCDEFGH/games/g1', null],
+  ]);
 });

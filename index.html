@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -296,18 +296,22 @@
             </div>
           </details>
         </div>
-        <div class="records-summary" aria-label="Group summary">
-          <div class="records-summary-card"><span>Total games</span><strong id="recordsTotalGames">0</strong></div>
-          <div class="records-summary-card records-summary-blue"><span>Blue win rate</span><strong id="recordsBlueRate">—</strong><small id="recordsBlueWins">0 wins</small></div>
-          <div class="records-summary-card records-summary-orange"><span>Orange win rate</span><strong id="recordsOrangeRate">—</strong><small id="recordsOrangeWins">0 wins</small></div>
-          <div class="records-summary-card"><span>Most-played champion</span><strong id="recordsMostPlayedChampion">No games yet</strong><small id="recordsMostPlayedCount"></small></div>
-        </div>
         <div class="records-tabs" role="tablist" aria-label="Group records">
-          <button type="button" id="dashboardTab" role="tab" aria-selected="true">My dashboard</button>
+          <button type="button" id="homeTab" role="tab" aria-selected="true">Home</button>
+          <button type="button" id="dashboardTab" role="tab" aria-selected="false">My dashboard</button>
           <button type="button" id="statsTab" role="tab" aria-selected="false">Player stats</button>
           <button type="button" id="championsTab" role="tab" aria-selected="false">Champion stats</button>
           <button type="button" id="historyTab" role="tab" aria-selected="false">Match history</button>
           <button type="button" id="refreshRecords" class="records-refresh">Refresh</button>
+        </div>
+        <div id="recordsHomePanel" class="records-home">
+          <div class="records-summary" aria-label="Group summary">
+            <div class="records-summary-card"><span>Total games</span><strong id="recordsTotalGames">0</strong></div>
+            <div class="records-summary-card records-summary-blue"><span>Blue win rate</span><strong id="recordsBlueRate">—</strong><small id="recordsBlueWins">0 wins</small></div>
+            <div class="records-summary-card records-summary-orange"><span>Orange win rate</span><strong id="recordsOrangeRate">—</strong><small id="recordsOrangeWins">0 wins</small></div>
+            <div class="records-summary-card"><span>Most-played champion</span><strong id="recordsMostPlayedChampion">No games yet</strong><small id="recordsMostPlayedCount"></small></div>
+          </div>
+          <div id="recordsHomeRecent"></div>
         </div>
         <div id="recordsHistory" hidden>
           <div class="records-history-filters">
@@ -319,9 +323,17 @@
           </div>
           <div id="recordsHistoryResults"></div>
         </div>
-        <div id="recordsDashboard">
+        <div id="recordsDashboard" hidden>
           <div class="records-dashboard-controls records-dashboard-filters"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label><label>Time range<select id="dashboardRange"><option value="all">All time</option><option value="month">Last 30 days</option><option value="recent">Last 10 games</option></select></label></div>
           <div id="recordsDashboardContent"></div>
+          <dialog id="dashboardSettings" class="records-modal" aria-labelledby="dashboardSettingsTitle">
+            <form method="dialog">
+              <div class="records-section-head"><h3 id="dashboardSettingsTitle">Dashboard settings</h3><button class="btn btn-sm btn-ghost" type="submit" aria-label="Close dashboard settings">×</button></div>
+              <label>Dashboard champion<select id="dashboardChampion"></select></label>
+              <p class="records-dashboard-hint">Shown beside your rating and as the faded background.</p>
+              <p id="dashboardSettingsStatus" class="records-modal-status" role="status" aria-live="polite"></p>
+            </form>
+          </dialog>
         </div>
         <div id="recordsStats" hidden>
           <div class="records-standings-controls"><label>Sort players<select id="playerStatsSort"><option value="winRate">Win rate</option><option value="elo">Elo rating</option><option value="wins">Most wins</option><option value="games">Most games</option><option value="name">Name</option></select></label></div>
@@ -369,6 +381,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=68ab7e4b8840"></script>
+  <script src="js/records.js?v=d565df537708"></script>
 </body>
 </html>

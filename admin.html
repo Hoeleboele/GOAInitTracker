@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Admin – Guards of Atlantis II</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="records admin">
+    <header class="records-header">
+      <div>
+        <div class="records-brand">GUARDS OF ATLANTIS II</div>
+        <h1>Admin panel</h1>
+      </div>
+      <div class="records-header-actions">
+        <button class="btn btn-sm btn-ghost" id="adminRefresh" type="button" hidden>Refresh</button>
+        <button class="btn btn-sm btn-ghost" id="adminLogout" type="button" hidden>Sign out</button>
+      </div>
+    </header>
+    <main class="records-main">
+      <p class="records-status" id="adminStatus" role="status" aria-live="polite"></p>
+
+      <form class="records-join admin-login" id="adminLogin">
+        <label>Admin token
+          <input type="password" id="adminToken" autocomplete="current-password" required minlength="32" />
+        </label>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+        <small>The token is only kept for this browser tab.</small>
+      </form>
+
+      <section id="adminGroups" hidden>
+        <div class="records-list-heading"><span>ALL GROUPS</span><span id="adminGroupCount"></span></div>
+        <ul class="admin-list" id="adminGroupList"></ul>
+      </section>
+
+      <section id="adminGroup" hidden>
+        <div class="records-group-head">
+          <div class="records-group-identity">
+            <span class="records-code" id="adminGroupCode"></span>
+            <span class="records-season" id="adminGroupSeason"></span>
+          </div>
+          <button class="btn btn-sm btn-ghost" id="adminBack" type="button">← All groups</button>
+        </div>
+
+        <div class="records-list-heading"><span>PLAYERS</span></div>
+        <ul class="admin-list" id="adminPlayerList"></ul>
+
+        <form class="admin-merge" id="adminMergeForm">
+          <div class="records-list-heading"><span>MERGE PLAYERS</span></div>
+          <p class="records-dashboard-hint">Select the names to merge, then choose the name to keep. All their games are moved to that name.</p>
+          <fieldset class="admin-merge-sources" id="adminMergeSources"><legend>Merge these names</legend></fieldset>
+          <label>Into
+            <input type="text" id="adminMergeTarget" list="adminMergeNames" maxlength="30" required />
+            <datalist id="adminMergeNames"></datalist>
+          </label>
+          <button class="btn btn-primary" type="submit">Merge players</button>
+        </form>
+
+        <div class="records-list-heading"><span>MATCHES</span><span id="adminGameCount"></span></div>
+        <ul class="admin-list" id="adminGameList"></ul>
+      </section>
+    </main>
+  </div>
+  <script src="js/constants.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

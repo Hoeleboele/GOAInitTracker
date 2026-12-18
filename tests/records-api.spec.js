@@ -4,13 +4,16 @@ const path = require('path');
 const vm = require('vm');
 const { createRequire } = require('module');
 
-async function withRecordsApi(run) {
+async function withRecordsApi(run, env = {}) {
   const documents = new Map();
   const games = new Map();
   const db = {
     settings() {},
     collection() {
       return {
+        async get() {
+          return { docs: Array.from(documents, ([id, data]) => ({ id, get: field => data[field] })) };
+        },
         doc(code) {
           return {
             code,
@@ -28,6 +31,7 @@ async function withRecordsApi(run) {
               }] : []) });
               return {
                 get: allGames,
+                count() { return { get: async () => ({ data: () => ({ count: (games.get(code) || []).filter(Boolean).length }) }) }; },
                 orderBy() { return { get: allGames }; },
                 doc(id) {
                   if (id === undefined) id = String((games.get(code) || []).length);
@@ -73,7 +77,7 @@ async function withRecordsApi(run) {
   const serverRequire = createRequire(serverPath);
   const admin = { credential: { cert: () => ({}) }, initializeApp() {}, firestore: () => db };
   const source = fs.readFileSync(serverPath, 'utf8').split('const server = http.createServer(app);')[0];
-  const context = { require: name => name === 'firebase-admin' ? admin : serverRequire(name), process: { env: { FIREBASE_SERVICE_ACCOUNT: '{}' } }, console, Buffer, module: { exports: {} } };
+  const context = { require: name => name === 'firebase-admin' ? admin : serverRequire(name), process: { env: { FIREBASE_SERVICE_ACCOUNT: '{}', ...env } }, console, Buffer, module: { exports: {} } };
   vm.runInNewContext(source + '\nmodule.exports = app;', context, { filename: serverPath });
   const server = await new Promise(resolve => {
     const listener = context.module.exports.listen(0, '127.0.0.1', () => resolve(listener));
@@ -86,7 +90,7 @@ async function withRecordsApi(run) {
       });
       return { status: response.status, data: await response.json() };
     }
-    await run({ call, documents, games });
+    await run({ call, documents, games, origin: `http://127.0.0.1:${server.address().port}` });
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
@@ -290,5 +294,55 @@ test('season rollover requires the owner token, preserves game seasons, and only
     expect((await call(destination + '/backup', backup, destinationAuth, 'PUT')).data)
       .toMatchObject({ currentSeason: 3, canUndoSeasonEnd: false, games: backup.games });
     expect((await call(destination + '/backup')).data).toEqual(backup);
+  });
+});
+
+test('admin API requires the admin token and can list groups, remove and merge players, and delete matches', async () => {
+  const adminToken = 'a'.repeat(40);
+  await withRecordsApi(async ({ documents, games, origin }) => {
+    async function admin(url, body, method = body === undefined ? 'GET' : 'POST', auth = adminToken) {
+      const response = await fetch(origin + '/api/admin' + url, {
+        method, headers: { Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: response.status, data: await response.json() };
+    }
+    const game = (blue, orange) => ({ createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills', players: [
+      { name: blue, champion: 'arien', team: 'blue' }, { name: orange, champion: 'bain', team: 'orange' },
+    ] });
+    documents.set('ABCDEFGH', { createdAt: '2026-01-01T00:00:00.000Z', playerNames: ['Alice', 'Ali', 'Bob', 'Carol'], creatorNames: ['Ali'],
+      dashboardPreferences: [{ name: 'Ali', champion: 'arien' }], joinRequests: ['Alice2'] });
+    games.set('ABCDEFGH', [game('Ali', 'Bob'), game('Alice2', 'Bob'), game('Alice', 'Carol')]);
+    documents.set('OTHER234', { createdAt: '2026-02-01T00:00:00.000Z', playerNames: ['Zed'] });
+
+    expect((await admin('/groups', undefined, 'GET', 'b'.repeat(40))).status).toBe(401);
+    expect((await fetch(origin + '/api/admin/groups')).status).toBe(401);
+    const list = await admin('/groups');
+    expect(list.data.groups.map(group => [group.code, group.gameCount])).toEqual([['OTHER234', 0], ['ABCDEFGH', 3]]);
+
+    expect((await admin('/groups/ABCDEFGH/merge-players', { sources: ['Ali', 'Carol'], target: 'Alice' })).status).toBe(409);
+    expect(games.get('ABCDEFGH')[0].players[0].name).toBe('Ali');
+    expect((await admin('/groups/ABCDEFGH/merge-players', { sources: ['Alice'], target: 'alice' })).status).toBe(400);
+    const merged = await admin('/groups/ABCDEFGH/merge-players', { sources: ['ali', 'Alice2'], target: 'Alice' });
+    expect(merged.status).toBe(200);
+    expect(merged.data).toMatchObject({ renamedGames: 2, playerNames: ['Bob', 'Carol', 'Alice'], creatorNames: ['Alice'], joinRequests: [],
+      dashboardPreferences: [{ name: 'Alice', champion: 'arien' }] });
+    expect(games.get('ABCDEFGH').map(saved => saved.players[0].name)).toEqual(['Alice', 'Alice', 'Alice']);
+
+    expect((await admin('/groups/ABCDEFGH/remove-player', { name: 'Nobody' })).status).toBe(404);
+    const removed = await admin('/groups/ABCDEFGH/remove-player', { name: 'alice' });
+    expect(removed.data).toMatchObject({ playerNames: ['Bob', 'Carol'], creatorNames: [], dashboardPreferences: [] });
+    expect(games.get('ABCDEFGH')).toHaveLength(3);
+
+    expect((await admin('/groups/ABCDEFGH/games/99', undefined, 'DELETE')).status).toBe(404);
+    expect((await admin('/groups/ABCDEFGH/games/1', undefined, 'DELETE')).data).toEqual({ deleted: '1' });
+    const detail = await admin('/groups/abcdefgh');
+    expect(detail.data.code).toBe('ABCDEFGH');
+    expect(detail.data.games.map(saved => saved.id)).toEqual(['0', '2']);
+  }, { ADMIN_TOKEN: adminToken });
+
+  await withRecordsApi(async ({ origin }) => {
+    const response = await fetch(origin + '/api/admin/groups', { headers: { Authorization: 'Bearer ' } });
+    expect(response.status).toBe(404);
   });
 });

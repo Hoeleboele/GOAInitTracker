@@ -483,6 +483,197 @@ async function saveRecordedGame(req, res) {
 app.post('/api/groups/:code/games', saveRecordedGame);
 app.put('/api/groups/:code/games/:gameId', saveRecordedGame);
 
+// ── Admin API ──────────────────────────────────────────────────────────────
+// Disabled unless ADMIN_TOKEN (at least 32 characters) is configured on the server.
+const sha256 = value => crypto.createHash('sha256').update(value).digest();
+const adminTokenHash = typeof process.env.ADMIN_TOKEN === 'string' && process.env.ADMIN_TOKEN.length >= 32
+  ? sha256(process.env.ADMIN_TOKEN) : null;
+
+function requireAdmin(req, res, next) {
+  if (!adminTokenHash) return res.status(404).json({ error: 'Not found.' });
+  const match = /^Bearer (.+)$/.exec(req.get('Authorization') || '');
+  if (!match || !crypto.timingSafeEqual(sha256(match[1]), adminTokenHash)) {
+    return res.status(401).json({ error: 'Admin access required.' });
+  }
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  return next();
+}
+
+function adminGroupRef(req, res) {
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) {
+    res.status(404).json({ error: 'Group not found.' });
+    return null;
+  }
+  return db.collection('recordGroups').doc(code);
+}
+
+function adminGroupDetail(code, snapshot, gameDocs) {
+  return {
+    code, createdAt: snapshot.get('createdAt') || null, ...seasonState(snapshot),
+    playerNames: groupPlayerNames(snapshot.get('playerNames')),
+    creatorNames: groupPlayerNames(snapshot.get('creatorNames')),
+    joinRequests: groupPlayerNames(snapshot.get('joinRequests')),
+    games: gameDocs.map(doc => {
+      const game = doc.data();
+      return { id: doc.id, ...game, players: (Array.isArray(game.players) ? game.players : []).map(player => ({ ...player, name: formatGroupPlayerName(String(player.name)) })) };
+    }).sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt)),
+  };
+}
+
+app.use('/api/admin', requireAdmin);
+
+app.get('/api/admin/groups', async (req, res) => {
+  try {
+    const groups = await db.collection('recordGroups').get();
+    const summaries = await Promise.all(groups.docs.map(async doc => {
+      const count = await db.collection('recordGroups').doc(doc.id).collection('games').count().get();
+      return {
+        code: doc.id, createdAt: doc.get('createdAt') || null, ...seasonState(doc),
+        playerNames: groupPlayerNames(doc.get('playerNames')), gameCount: count.data().count,
+      };
+    }));
+    summaries.sort((first, second) => (Date.parse(second.createdAt) || 0) - (Date.parse(first.createdAt) || 0));
+    return res.json({ groups: summaries });
+  } catch (error) {
+    console.error('Admin group list failed:', error);
+    return res.status(500).json({ error: 'Could not load groups.' });
+  }
+});
+
+app.get('/api/admin/groups/:code', async (req, res) => {
+  const group = adminGroupRef(req, res);
+  if (!group) return;
+  try {
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return null;
+      return adminGroupDetail(req.params.code.toUpperCase(), snapshot, (await transaction.get(group.collection('games'))).docs);
+    }, { readOnly: true });
+    if (!result) return res.status(404).json({ error: 'Group not found.' });
+    return res.json(result);
+  } catch (error) {
+    console.error('Admin group lookup failed:', error);
+    return res.status(500).json({ error: 'Could not load group.' });
+  }
+});
+
+app.post('/api/admin/groups/:code/remove-player', async (req, res) => {
+  const group = adminGroupRef(req, res);
+  if (!group) return;
+  const name = normalizeGroupPlayerName(req.body && req.body.name);
+  if (!name) return res.status(400).json({ error: 'Enter a player name.' });
+  const matches = value => typeof value === 'string' && formatGroupPlayerName(value).toLowerCase() === name.toLowerCase();
+  try {
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      const playerNames = groupPlayerNames(snapshot.get('playerNames'));
+      if (!playerNames.some(matches)) return { error: 'Player not found in the group.', status: 404 };
+      const update = {
+        playerNames: playerNames.filter(value => !matches(value)),
+        creatorNames: groupPlayerNames(snapshot.get('creatorNames')).filter(value => !matches(value)),
+        dashboardPreferences: (snapshot.get('dashboardPreferences') || []).filter(value => !matches(value && value.name)),
+      };
+      transaction.update(group, update);
+      return update;
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
+  } catch (error) {
+    console.error('Admin player removal failed:', error);
+    return res.status(500).json({ error: 'Could not remove player.' });
+  }
+});
+
+app.post('/api/admin/groups/:code/merge-players', async (req, res) => {
+  const group = adminGroupRef(req, res);
+  if (!group) return;
+  const { sources: rawSources, target: rawTarget } = req.body || {};
+  const target = normalizeGroupPlayerName(rawTarget);
+  const sources = Array.isArray(rawSources) && rawSources.length <= 50 ? groupPlayerNames(rawSources.map(normalizeGroupPlayerName).filter(Boolean)) : [];
+  const key = value => typeof value === 'string' ? formatGroupPlayerName(value).toLowerCase() : null;
+  const sourceKeys = new Set(sources.map(key));
+  if (target) sourceKeys.delete(key(target));
+  if (!target || !sourceKeys.size || !Array.isArray(rawSources) || sources.length !== rawSources.length) {
+    return res.status(400).json({ error: 'Choose a target name and at least one other player to merge into it.' });
+  }
+  const merged = value => sourceKeys.has(key(value)) || key(value) === key(target);
+  try {
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      const games = await transaction.get(group.collection('games'));
+      const conflicts = games.docs.filter(doc => {
+        const players = Array.isArray(doc.data().players) ? doc.data().players : [];
+        return players.filter(player => player && merged(player.name)).length > 1;
+      });
+      if (conflicts.length) {
+        return { error: `Cannot merge: ${conflicts.length} game(s) contain more than one of these players.`, status: 409, conflicts: conflicts.map(doc => doc.id) };
+      }
+      let renamedGames = 0;
+      games.docs.forEach(doc => {
+        const players = Array.isArray(doc.data().players) ? doc.data().players : [];
+        if (!players.some(player => player && sourceKeys.has(key(player.name)))) return;
+        renamedGames++;
+        transaction.update(doc.ref, { players: players.map(player => player && sourceKeys.has(key(player.name)) ? { ...player, name: target } : player) });
+      });
+      const mergeList = values => {
+        const list = groupPlayerNames(values);
+        if (!list.some(merged)) return list;
+        const existing = list.find(value => key(value) === key(target)) || target;
+        return groupPlayerNames([...list.filter(value => !merged(value)), existing]);
+      };
+      const playerNames = mergeList(snapshot.get('playerNames'));
+      const isMember = value => playerNames.some(name => key(name) === key(value));
+      const preferences = snapshot.get('dashboardPreferences') || [];
+      const targetPreference = preferences.find(value => value && key(value.name) === key(target)) ||
+        preferences.find(value => value && sourceKeys.has(key(value.name)));
+      const update = {
+        playerNames,
+        creatorNames: mergeList(snapshot.get('creatorNames')),
+        joinRequests: groupPlayerNames(snapshot.get('joinRequests')).filter(value => !sourceKeys.has(key(value)) && !isMember(value)),
+        dashboardPreferences: [
+          ...preferences.filter(value => !(value && merged(value.name))),
+          ...(targetPreference ? [{ ...targetPreference, name: playerNames.find(value => key(value) === key(target)) || target }] : []),
+        ],
+      };
+      transaction.update(group, update);
+      return { ...update, renamedGames };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error, conflicts: result.conflicts });
+    return res.json(result);
+  } catch (error) {
+    console.error('Admin player merge failed:', error);
+    return res.status(500).json({ error: 'Could not merge players.' });
+  }
+});
+
+app.delete('/api/admin/groups/:code/games/:gameId', async (req, res) => {
+  const group = adminGroupRef(req, res);
+  if (!group) return;
+  const { gameId } = req.params;
+  if (gameId.includes('/') || gameId === '.' || gameId === '..' || Buffer.byteLength(gameId, 'utf8') > 1500) {
+    return res.status(400).json({ error: 'Invalid game ID.' });
+  }
+  try {
+    const doc = group.collection('games').doc(gameId);
+    const deleted = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return false;
+      const gameSnapshot = await transaction.get(doc);
+      if (!gameSnapshot.exists) return false;
+      transaction.delete(doc);
+      return true;
+    });
+    if (!deleted) return res.status(404).json({ error: 'Group or game not found.' });
+    return res.json({ deleted: gameId });
+  } catch (error) {
+    console.error('Admin game deletion failed:', error);
+    return res.status(500).json({ error: 'Could not delete game.' });
+  }
+});
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: ORIGIN, methods: ['GET', 'POST'], credentials: true },
