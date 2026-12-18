@@ -260,18 +260,24 @@
       </section>
       <section id="recordsGroup" hidden>
         <div class="records-group-head">
-          <div><span class="records-kicker">GROUP CODE</span><div class="records-code" id="recordsCode"></div></div>
+          <div class="records-group-identity"><div><span class="records-kicker">GROUP CODE</span><div class="records-code" id="recordsCode"></div></div><strong id="recordsSeason" class="records-season"></strong></div>
           <div class="records-header-actions"><button class="btn btn-sm btn-ghost" id="copyGroupCode" type="button">Copy code</button><button class="btn btn-sm btn-ghost" id="changeGroup" type="button">Change group</button><button class="btn btn-primary" id="showGameForm" type="button">+ Record game</button></div>
         </div>
         <p id="recordsSpectatorNotice" class="records-spectator-notice" hidden>Spectator mode — viewing only. Join requests must be accepted by a group member.</p>
         <section id="recordsJoinRequests" hidden><h3>Join requests</h3><ul id="recordsJoinRequestList"></ul></section>
         <div class="records-tools">
+          <details id="recordsSeasonControls" hidden>
+            <summary>Manage seasons</summary>
+            <p>Ending this season starts the next one and resets Elo and placements for everyone. Past games stay in their season.</p>
+            <button type="button" class="btn btn-sm btn-secondary" id="endSeason">End season</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="undoSeason" hidden>Undo season end</button>
+          </details>
           <details class="records-backup">
             <summary>Backup and restore</summary>
-            <p>Download the current games and player names as a JSON file (up to 1,000 games).</p>
+            <p>Download games, seasons and player names as a JSON file (up to 1,000 games).</p>
             <button type="button" class="btn btn-sm btn-secondary" id="exportGroupBackup">Download backup</button>
             <div id="importGroupBackupControls">
-              <p>Restoring replaces this group's games and player names. Group code and creator access stay unchanged.</p>
+              <p>Restoring replaces this group's games and player names. Only the original creator can restore a different current season. Group code and creator access stay unchanged.</p>
               <label for="importGroupBackup">Backup file</label>
               <input id="importGroupBackup" type="file" accept=".json,application/json" />
               <button type="button" class="btn btn-sm btn-secondary" id="restoreGroupBackup">Restore backup</button>
@@ -314,7 +320,7 @@
           <div id="recordsHistoryResults"></div>
         </div>
         <div id="recordsDashboard" hidden>
-          <div class="records-dashboard-controls"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label></div>
+          <div class="records-dashboard-controls records-dashboard-filters"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label></div>
           <div id="recordsDashboardContent"></div>
         </div>
         <div id="recordsStats" hidden>
@@ -362,6 +368,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=4198ebdcd6ae"></script>
+  <script src="js/records.js?v=d2b771dcd36c"></script>
 </body>
 </html>

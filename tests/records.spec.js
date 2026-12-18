@@ -76,6 +76,80 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 999');
 });
 
+test('season management confirms rollover, resets Elo, and keeps past dashboards available', async ({ page }) => {
+  const players = [
+    { name: 'Alice', champion: 'arien', team: 'blue' },
+    { name: 'Bob', champion: 'bain', team: 'orange' },
+  ];
+  const games = Array.from({ length: 3 }, (_, index) => ({
+    id: 'legacy-' + index, createdAt: `2026-06-0${index + 1}T12:00:00.000Z`, winner: 'blue', winType: 'kills', players,
+  }));
+  let state = { currentSeason: 1, canUndoSeasonEnd: false };
+  const actions = [];
+  await page.route('**/api/groups/ABCDEFGH**', route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const canManageSeasons = request.headers()['x-creator-token'] === 'test-token';
+    if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Alice', 'Bob'] } });
+    if (pathname.endsWith('/season')) {
+      expect(canManageSeasons).toBe(true);
+      const { action, expectedSeason } = request.postDataJSON();
+      expect(expectedSeason).toBe(state.currentSeason);
+      actions.push(action);
+      state = { currentSeason: expectedSeason + (action === 'end' ? 1 : -1), canUndoSeasonEnd: action === 'end' };
+      return route.fulfill({ json: state });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Bob'], games, ...state, canManageSeasons, isCreator: true } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroup');
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
+  await expect(page.locator('#recordsSeasonControls')).toBeHidden();
+  await page.evaluate(() => localStorage.setItem('goa_record_creator_ABCDEFGH', 'test-token'));
+  await page.click('#refreshRecords');
+  await page.locator('#recordsSeasonControls summary').click();
+  await page.click('#dashboardTab');
+  const rating = page.locator('#recordsDashboardContent .records-rating');
+  await expect(rating).toContainText('Elo 1101');
+
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.click('#endSeason');
+  expect(actions).toEqual([]);
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('#endSeason');
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 2');
+  await expect(page.locator('#dashboardSeason')).toHaveValue('2');
+  await expect(rating).toContainText('Elo 1000 (Placement 0/3)');
+  await expect(page.locator('#recordsTotalGames')).toHaveText('3');
+
+  await page.selectOption('#dashboardSeason', '1');
+  await expect(rating).toContainText('Elo 1101');
+  await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveCount(3);
+  await page.selectOption('#dashboardPlayer', 'bob');
+  await expect(rating).toContainText('Elo 899');
+  await page.selectOption('#dashboardSeason', '2');
+  await expect(rating).toContainText('Elo 1000 (Placement 0/3)');
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('#undoSeason');
+  await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
+  await expect(rating).toContainText('Elo 899');
+  await expect(page.locator('#undoSeason')).toBeHidden();
+  expect(actions).toEqual(['end', 'undo']);
+
+  state = { currentSeason: 2, canUndoSeasonEnd: false };
+  games.unshift({ ...games[0], id: 'new-season', season: 2 });
+  await page.click('#refreshRecords');
+  await expect(page.locator('#dashboardSeason')).toHaveValue('2');
+  await expect(rating).toContainText('Elo 957 (Placement 1/3)');
+  await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveAttribute('data-dashboard-game', 'new-season');
+  await page.selectOption('#dashboardSeason', '1');
+  await expect(rating).toContainText('Elo 899');
+});
+
 test('three-game streaks move about a division and stronger opponents soften losses', async ({ page }) => {
   const players = [
     { name: 'Alice', champion: 'arien', team: 'blue' },
@@ -457,10 +531,11 @@ test('player dashboard derives group results and opens matches from history', as
   await expect(dashboard).toContainText('No player games yet');
 });
 
-test('dashboard sections collapse and list previews expand independently', async ({ page }) => {
-  const games = ['arien', 'bain', 'brogan', 'cutter'].map((champion, index) => ({
+test('dashboard sections collapse and list previews expand independently within a season', async ({ page }) => {
+  const games = ['arien', 'bain', 'brogan', 'cutter', 'arien'].map((champion, index) => ({
     id: 'game-' + index,
-    createdAt: '2026-06-0' + (4 - index) + 'T12:00:00.000Z',
+    season: index === 4 ? 2 : 1,
+    createdAt: '2026-06-0' + (index + 1) + 'T12:00:00.000Z',
     winner: 'blue',
     winType: 'kills',
     players: [
@@ -468,7 +543,7 @@ test('dashboard sections collapse and list previews expand independently', async
       { name: 'Rival ' + (index + 1), champion: 'arien', team: 'orange' },
     ],
   }));
-  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games } }));
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 2, games } }));
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
   await page.fill('#nameInput', 'Alice');
   await page.click('#btnRecords');
@@ -481,6 +556,9 @@ test('dashboard sections collapse and list previews expand independently', async
   const rivals = dashboard.locator('details').filter({ has: page.locator('summary', { hasText: 'Rivalries' }) });
   const championNames = champions.locator('.records-champion-total:visible strong');
   const rivalNames = rivals.locator('.records-dashboard-row:visible strong');
+  await expect(rivalNames).toHaveText(['Rival 5']);
+  await expect(dashboard.getByRole('button', { name: 'Load more' })).toHaveCount(0);
+  await page.selectOption('#dashboardSeason', '1');
   await expect(championNames).toHaveText(['Arien', 'Bain', 'Brogan']);
   await expect(rivalNames).toHaveText(['Rival 1', 'Rival 2', 'Rival 3']);
 
@@ -502,8 +580,12 @@ test('dashboard sections collapse and list previews expand independently', async
   await rivals.getByRole('button', { name: 'Show less' }).click();
   await expect(rivalNames).toHaveCount(3);
 
-  await page.selectOption('#dashboardPlayer', 'rival1');
-  await expect(dashboard.locator('[data-dashboard-game]:visible')).toHaveCount(1);
+  const recentGames = dashboard.locator('details').filter({ has: page.locator('summary', { hasText: 'Recent games' }) });
+  await recentGames.getByRole('button', { name: 'Load more' }).click();
+  await expect(recentGames.locator('[data-dashboard-game]:visible')).toHaveCount(4);
+  await expect(recentGames.locator('[data-dashboard-game="game-4"]')).toHaveCount(0);
+  await page.selectOption('#dashboardSeason', '2');
+  await expect(recentGames.locator('[data-dashboard-game="game-4"]')).toBeVisible();
   await expect(dashboard.getByRole('button', { name: 'Load more' })).toHaveCount(0);
 });
 
