@@ -28,6 +28,8 @@ const groupCodePattern = /^[A-Z2-9]{8}$/;
 const maxBackupGames = 1000;
 const maxBackupBytes = 10 * 1024 * 1024;
 const maxSeason = 10000;
+const dashboardTitles = new Set(['', 'tactician', 'comeback', 'collector', 'team-player', 'rising']);
+const dashboardAccents = new Set(['auto', 'blue', 'teal', 'violet', 'red', 'gold']);
 
 const validSeason = value => Number.isInteger(value) && value >= 1 && value <= maxSeason;
 
@@ -213,10 +215,23 @@ app.put('/api/groups/:code/dashboard-preference', async (req, res) => {
   if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
   const code = req.params.code.toUpperCase();
   if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
-  const { name: rawName, champion } = req.body || {};
+  const body = req.body || {};
+  const { name: rawName, champion } = body;
+  const hasTitle = Object.prototype.hasOwnProperty.call(body, 'title');
+  const hasAccent = Object.prototype.hasOwnProperty.call(body, 'accent');
+  const hasLineup = Object.prototype.hasOwnProperty.call(body, 'lineup');
+  const title = body.title;
+  const accent = body.accent;
   const name = normalizeGroupPlayerName(rawName);
-  if (!name || typeof champion !== 'string' || (champion !== '' && !/^[a-z]{1,30}$/.test(champion))) {
-    return res.status(400).json({ error: 'Enter a player name and a valid champion preference.' });
+  const lineupSlots = ['main', 'backup', 'learning'];
+  const lineup = body.lineup && typeof body.lineup === 'object' && !Array.isArray(body.lineup)
+    ? Object.fromEntries(lineupSlots.map(slot => [slot, body.lineup[slot] === undefined ? '' : body.lineup[slot]]))
+    : null;
+  const validChampion = value => typeof value === 'string' && (value === '' || /^[a-z]{1,30}$/.test(value));
+  if (!name || !validChampion(champion) || (hasTitle && !dashboardTitles.has(title)) || (hasAccent && !dashboardAccents.has(accent)) ||
+      (hasLineup && (!lineup || !lineupSlots.every(slot => validChampion(lineup[slot])) ||
+        new Set(Object.values(lineup).filter(Boolean)).size !== Object.values(lineup).filter(Boolean).length))) {
+    return res.status(400).json({ error: 'Enter a player name and valid dashboard preferences.' });
   }
   try {
     const group = db.collection('recordGroups').doc(code);
@@ -225,10 +240,25 @@ app.put('/api/groups/:code/dashboard-preference', async (req, res) => {
       if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
       const player = groupPlayerNames(snapshot.get('playerNames')).find(value => value.toLowerCase() === name.toLowerCase());
       if (!player) return { error: 'Join the group before changing your dashboard.', status: 403 };
-      const preferences = (snapshot.get('dashboardPreferences') || []).filter(value =>
-        formatGroupPlayerName(value.name).toLowerCase() !== name.toLowerCase());
-      const preference = { name: player, champion };
-      if (champion) preferences.push(preference);
+      const currentPreferences = snapshot.get('dashboardPreferences') || [];
+      const current = currentPreferences.find(value => value && typeof value.name === 'string' &&
+        formatGroupPlayerName(value.name).toLowerCase() === name.toLowerCase());
+      const savedLineup = current && current.lineup && typeof current.lineup === 'object' && !Array.isArray(current.lineup)
+        ? Object.fromEntries(lineupSlots.map(slot => [slot, validChampion(current.lineup[slot]) ? current.lineup[slot] : '']))
+        : Object.fromEntries(lineupSlots.map(slot => [slot, '']));
+      const savedPicks = Object.values(savedLineup).filter(Boolean);
+      const preference = {
+        name: player,
+        champion,
+        title: hasTitle ? title : current && dashboardTitles.has(current.title) ? current.title : '',
+        accent: hasAccent ? accent : current && dashboardAccents.has(current.accent) ? current.accent : 'auto',
+        lineup: hasLineup ? lineup : new Set(savedPicks).size === savedPicks.length ? savedLineup : Object.fromEntries(lineupSlots.map(slot => [slot, ''])),
+      };
+      const preferences = currentPreferences.filter(value =>
+        !value || typeof value.name !== 'string' || formatGroupPlayerName(value.name).toLowerCase() !== name.toLowerCase());
+      if (preference.champion || preference.title || preference.accent !== 'auto' || Object.values(preference.lineup).some(Boolean)) {
+        preferences.push(preference);
+      }
       transaction.update(group, { dashboardPreferences: preferences });
       return { preference };
     });

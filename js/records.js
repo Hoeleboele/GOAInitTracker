@@ -12,6 +12,9 @@ window.GoA = window.GoA || {};
   let dashboardTeammateSort = 'games';
   let dashboardView = 'overview';
   const dashboardViews = [['overview', 'Overview'], ['champions', 'Champions'], ['players', 'Players'], ['trends', 'Trends']];
+  const dashboardTitles = { tactician: 'Tactician', comeback: 'Comeback specialist', collector: 'Champion collector', 'team-player': 'Team player', rising: 'Rising challenger' };
+  const dashboardAccents = { blue: '#60a5fa', teal: '#2dd4bf', violet: '#a78bfa', red: '#fb7185', gold: '#fbbf24' };
+  const dashboardLineupSlots = [['main', 'Main'], ['backup', 'Backup'], ['learning', 'Learning']];
   let pendingRequest = null;
 
   function status(message, error) {
@@ -442,6 +445,9 @@ window.GoA = window.GoA || {};
     const eloScores = periodHistory.length ? [periodHistory[0].score - periodHistory[0].change, ...periodHistory.map(entry => entry.score)] : [];
     const preference = (group.dashboardPreferences || []).find(entry => playerKey(entry.name) === selectedPlayer);
     const preferredChampion = preference ? preference.champion : '';
+    const preferredTitle = preference ? preference.title || '' : '';
+    const preferredAccent = preference ? preference.accent || 'auto' : 'auto';
+    const preferredLineup = preference && preference.lineup ? preference.lineup : {};
     const featuredChampion = preferredChampion || mostPlayedChampion;
     const canCustomize = !group.spectator && selectedPlayer === defaultPlayer;
     const settings = element('dashboardSettings');
@@ -451,9 +457,30 @@ window.GoA = window.GoA || {};
         GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '">' + escape(champion.name) + '</option>').join('');
       championSelect.value = preferredChampion;
       championSelect.disabled = false;
+      const lineupOptions = '<option value="">Not selected</option>' +
+        GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '">' + escape(champion.name) + '</option>').join('');
+      dashboardLineupSlots.forEach(([slot]) => {
+        const lineupSelect = element('dashboard' + slot[0].toUpperCase() + slot.slice(1) + 'Champion');
+        lineupSelect.innerHTML = lineupOptions;
+        lineupSelect.value = preferredLineup[slot] || '';
+        lineupSelect.disabled = false;
+      });
+      element('dashboardTitle').value = preferredTitle;
+      element('dashboardTitle').disabled = false;
+      element('dashboardAccent').value = preferredAccent;
+      element('dashboardAccent').disabled = false;
     } else if (settings.open) settings.close();
+    const championData = GoA.charData(featuredChampion);
+    const accent = dashboardAccents[preferredAccent] || (championData ? championData.accent : '#d2a655');
+    const lineupItems = dashboardLineupSlots.map(([slot, label]) => {
+      const id = preferredLineup[slot];
+      return id && GoA.charData(id) ? '<li><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><small>' + label +
+        '</small><strong>' + escape(championName(id)) + '</strong></span></li>' : '';
+    }).filter(Boolean).join('');
     content.innerHTML =
-      '<div class="records-dashboard-rating' + (canCustomize ? ' has-settings' : '') + '">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + '<span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
+      '<div class="records-dashboard-rating' + (canCustomize ? ' has-settings' : '') + '" style="--dashboard-accent:' + escape(accent) + '">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + '<span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
+      '<p class="records-dashboard-player-name">' + escape(names.get(selectedPlayer)) + '</p>' +
+      (dashboardTitles[preferredTitle] ? '<p class="records-dashboard-player-title">' + escape(dashboardTitles[preferredTitle]) + '</p>' : '') +
       '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
       '<p class="records-rating">Rating: <strong>Elo ' + rating.score + '</strong>' + (rating.games < 3 ? ' (Placement ' + rating.games + '/3)' : '') + '</p>' +
       (recentChanges.length ? '<p class="records-elo-delta"><span class="' + (lastChange < 0 ? 'loss' : 'win') + '">' + signed(lastChange) + '</span> last game' +
@@ -461,6 +488,7 @@ window.GoA = window.GoA || {};
       (featuredChampion ? '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + escape(championName(featuredChampion)) + '</figcaption></figure>' : '') +
       (canCustomize ? '<button type="button" id="dashboardSettingsButton" class="records-settings-button" aria-label="Dashboard settings" aria-haspopup="dialog" aria-controls="dashboardSettings">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>' : '') + '</div>' +
+      (lineupItems ? '<ul class="records-dashboard-lineup" aria-label="Champion lineup">' + lineupItems + '</ul>' : '') +
       (!allGames.length ? '<div class="records-empty"><h3>No games for this player in Season ' + season + '</h3></div>' :
       !games.length ? '<div class="records-empty"><h3>No games in this period</h3><p>Choose a longer time range to see more stats.</p></div>' :
       '<div class="records-summary records-dashboard-summary">' +
@@ -865,7 +893,9 @@ window.GoA = window.GoA || {};
     element('dashboardTeammateSort').focus();
   });
   element('dashboardSettings').addEventListener('change', async event => {
-    if (event.target.id !== 'dashboardChampion') return;
+    const settingIds = ['dashboardChampion', 'dashboardTitle', 'dashboardAccent',
+      ...dashboardLineupSlots.map(([slot]) => 'dashboard' + slot[0].toUpperCase() + slot.slice(1) + 'Champion')];
+    if (!settingIds.includes(event.target.id)) return;
     const settingsStatus = message => { element('dashboardSettingsStatus').textContent = message; };
     const name = GoA.getPlayerName();
     if (!group || group.spectator || element('dashboardPlayer').value !== playerKey(name)) {
@@ -874,18 +904,38 @@ window.GoA = window.GoA || {};
       return;
     }
     const code = group.code;
-    const select = event.target;
-    select.disabled = true;
+    const controls = settingIds.map(element);
+    const lineup = Object.fromEntries(dashboardLineupSlots.map(([slot]) => [
+      slot, element('dashboard' + slot[0].toUpperCase() + slot.slice(1) + 'Champion').value,
+    ]));
+    const selectedLineup = Object.values(lineup).filter(Boolean);
+    if (new Set(selectedLineup).size !== selectedLineup.length) {
+      status('Choose a different champion for each lineup slot.', true);
+      settingsStatus('Choose a different champion for each lineup slot.');
+      renderDashboard();
+      event.target.focus();
+      return;
+    }
+    controls.forEach(control => { control.disabled = true; });
     status('Saving dashboard preference...');
     settingsStatus('Saving...');
     try {
       const result = await request('/api/groups/' + encodeURIComponent(code) + '/dashboard-preference', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, champion: select.value }),
+        body: JSON.stringify({
+          name,
+          champion: element('dashboardChampion').value,
+          title: element('dashboardTitle').value,
+          accent: element('dashboardAccent').value,
+          lineup,
+        }),
       });
       if (group && group.code === code) {
         group.dashboardPreferences = (group.dashboardPreferences || []).filter(entry => playerKey(entry.name) !== playerKey(name));
-        if (result.preference.champion) group.dashboardPreferences.push(result.preference);
+        const preference = result.preference;
+        if (preference.champion || preference.title || preference.accent !== 'auto' || Object.values(preference.lineup).some(Boolean)) {
+          group.dashboardPreferences.push(preference);
+        }
         renderDashboard();
         status('Dashboard preference saved.');
         settingsStatus('Saved.');
@@ -893,7 +943,7 @@ window.GoA = window.GoA || {};
     } catch (error) {
       if (group && group.code === code) { renderDashboard(); status(error.message, true); settingsStatus(error.message); }
     }
-    if (element('dashboardSettings').open) select.focus();
+    if (element('dashboardSettings').open) event.target.focus();
   });
   element('dashboardSettings').addEventListener('close', () => {
     element('dashboardSettingsStatus').textContent = '';
