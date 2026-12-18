@@ -337,10 +337,10 @@ test('player leagues change at each Elo boundary', async ({ page }) => {
     { score: 1099, league: 'Silver', results: 'LLWWLWWW' },
     { score: 1100, league: 'Gold', results: 'WWW' },
     { score: 1199, league: 'Gold', results: 'WWLLWL' + 'W'.repeat(8) },
-    { score: 1200, league: 'Diamond', results: 'WWL' + 'W'.repeat(9) },
-    { score: 1299, league: 'Diamond', results: 'LLWWLWLWLWLWWL' + 'W'.repeat(15) },
-    { score: 1300, league: 'Emerald', results: 'LLWWLWLWLWL' + 'W'.repeat(18) },
-    { score: 1399, league: 'Emerald', results: 'LLWWL' + 'W'.repeat(87) },
+    { score: 1200, league: 'Emerald', results: 'WWL' + 'W'.repeat(9) },
+    { score: 1299, league: 'Emerald', results: 'LLWWLWLWLWLWWL' + 'W'.repeat(15) },
+    { score: 1300, league: 'Diamond', results: 'LLWWLWLWLWL' + 'W'.repeat(18) },
+    { score: 1399, league: 'Diamond', results: 'LLWWL' + 'W'.repeat(87) },
     { score: 1400, league: 'Master', results: 'LLWWL' + 'W'.repeat(88) },
   ];
   const games = [];
@@ -869,7 +869,7 @@ test('dashboard charts Elo, splits team sizes and filters by time range', async 
   await expect(dashboard.locator('.records-elo-history .records-dashboard-hint')).toHaveText('Peak Elo 1175 · +49 over 9 games');
   await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 9 games, from 1100 to 1149, peak 1175');
   await expect(chart.locator('.records-elo-peak')).toHaveCount(1);
-  await expect(chart.locator('.records-elo-boundary text')).toHaveText(['Gold 1100', 'Diamond 1200']);
+  await expect(chart.locator('.records-elo-boundary text')).toHaveText(['Gold 1100', 'Emerald 1200']);
   await expect(sizes).toHaveText(['1v18 wins / 8 games (100%)', '2v22 wins / 4 games (50%)']);
   await expect(played).toHaveText('12');
 

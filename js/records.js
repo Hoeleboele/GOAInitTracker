@@ -250,8 +250,8 @@ window.GoA = window.GoA || {};
     if (score < 1000) return 'bronze';
     if (score < 1100) return 'silver';
     if (score < 1200) return 'gold';
-    if (score < 1300) return 'diamond';
-    if (score < 1400) return 'emerald';
+    if (score < 1300) return 'emerald';
+    if (score < 1400) return 'diamond';
     return 'master';
   }
 

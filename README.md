@@ -23,7 +23,7 @@ The first three games in each season are placement games. The dashboard shows an
 | 2 | Mid Silver | 1,050 |
 | 3 | Low Gold | 1,100 |
 
-The color-coded leagues are Wood below 800, Iron 800–899, Bronze 900–999, Silver 1,000–1,099, Gold 1,100–1,199, Diamond 1,200–1,299, Emerald 1,300–1,399, and Master 1,400 or above. **Player stats** shows each player's badge and defaults to current-season Elo, with placed players first. The row matching your main-menu name is highlighted and marked **You** under every sort option. The roster shows current-season placement progress or Elo; roster members who have not played show 0/3 placements.
+The color-coded leagues are Wood below 800, Iron 800–899, Bronze 900–999, Silver 1,000–1,099, Gold 1,100–1,199, Emerald 1,200–1,299, Diamond 1,300–1,399, and Master 1,400 or above. **Player stats** shows each player's badge and defaults to current-season Elo, with placed players first. The row matching your main-menu name is highlighted and marked **You** under every sort option. The roster shows current-season placement progress or Elo; roster members who have not played show 0/3 placements.
 
 Use **Game of the day** when recording or editing a match: enter `1` for the first game, `2` for the second, and so on. The numbers apply across the group for that date, even if the lineup changes. Elo replays numbered games in ascending order before unnumbered games on that date. Games with the same number, or no number, fall back to timestamp and then game ID for Elo. You can leave the field blank or clear it later. Match history shows the number when set, and backups preserve it.
 
