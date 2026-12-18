@@ -527,6 +527,7 @@ window.GoA = window.GoA || {};
     GoA.setStatus('');
     element('landing').style.display = 'none';
     element('records').hidden = false;
+    showRecordTab('dashboard');
     selectView('entry');
     try { element('groupCodeInput').value = localStorage.getItem('goa_record_group') || ''; } catch (error) {}
   });

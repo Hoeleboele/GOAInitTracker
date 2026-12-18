@@ -4,6 +4,42 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
+test('game records opens on the dashboard and preserves tab selection when refreshed', async ({ page }) => {
+  const game = {
+    id: 'one', createdAt: '2026-06-29T12:00:00.000Z', winner: 'blue', winType: 'kills',
+    players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' },
+      { name: 'Bob', champion: 'bain', team: 'orange' },
+    ],
+  };
+  await page.route('**/api/groups**', route => {
+    if (new URL(route.request().url()).pathname.endsWith('/players')) {
+      return route.fulfill({ json: { playerNames: ['Alice'], added: false } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games: [game] } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await expect(page.getByRole('tab')).toHaveText(['My dashboard', 'Player stats', 'Champion stats', 'Match history']);
+  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#recordsDashboard')).toBeVisible();
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('alice');
+  await expect(page.locator('#recordsHistory')).toBeHidden();
+
+  await page.click('#historyTab');
+  await page.click('#refreshRecords');
+  await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#recordsHistory')).toBeVisible();
+  await page.click('#recordsHome');
+  await page.click('#btnRecords');
+  await page.click('#joinGroupForm button');
+  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#recordsDashboard')).toBeVisible();
+});
+
 test('Elo placements and team ratings replay deterministically after history changes', async ({ page }) => {
   const players = [
     { name: 'Alice', champion: 'arien', team: 'blue' },
@@ -408,6 +444,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(first.locator('#recordsTotalGames')).toHaveText('1');
   await expect(first.locator('#recordsBlueRate')).toHaveText('100%');
   await expect(first.locator('#recordsMostPlayedChampion')).toHaveText('Arien');
+  await first.click('#historyTab');
   await first.fill('#historyPlayerFilter', 'missing');
   await expect(first.locator('#recordsHistory')).toContainText('No matching games');
   await first.click('#clearHistoryFilters');
@@ -1006,6 +1043,7 @@ test('match dates can be changed and history shows the weekday', async ({ page }
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('button:has-text("Open group")');
+  await page.click('#historyTab');
   await expect(page.locator('#recordsHistory time')).toContainText('Monday');
   await page.getByRole('button', { name: 'Edit game' }).click();
   await expect(page.locator('#recordGameDate')).toHaveValue('2026-06-29');
@@ -1048,6 +1086,7 @@ test("copying a match creates a new game with its lineup and today's date", asyn
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('button:has-text("Open group")');
+  await page.click('#historyTab');
 
   const today = await page.evaluate(() => {
     const date = new Date();

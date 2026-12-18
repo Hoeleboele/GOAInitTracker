@@ -303,13 +303,13 @@
           <div class="records-summary-card"><span>Most-played champion</span><strong id="recordsMostPlayedChampion">No games yet</strong><small id="recordsMostPlayedCount"></small></div>
         </div>
         <div class="records-tabs" role="tablist" aria-label="Group records">
-          <button type="button" id="historyTab" role="tab" aria-selected="true">Match history</button>
-          <button type="button" id="dashboardTab" role="tab" aria-selected="false">My dashboard</button>
+          <button type="button" id="dashboardTab" role="tab" aria-selected="true">My dashboard</button>
           <button type="button" id="statsTab" role="tab" aria-selected="false">Player stats</button>
           <button type="button" id="championsTab" role="tab" aria-selected="false">Champion stats</button>
+          <button type="button" id="historyTab" role="tab" aria-selected="false">Match history</button>
           <button type="button" id="refreshRecords" class="records-refresh">Refresh</button>
         </div>
-        <div id="recordsHistory">
+        <div id="recordsHistory" hidden>
           <div class="records-history-filters">
             <label>Player<input id="historyPlayerFilter" type="search" placeholder="Search player" /></label>
             <label>Champion<select id="historyChampionFilter"><option value="">All champions</option></select></label>
@@ -319,7 +319,7 @@
           </div>
           <div id="recordsHistoryResults"></div>
         </div>
-        <div id="recordsDashboard" hidden>
+        <div id="recordsDashboard">
           <div class="records-dashboard-controls records-dashboard-filters"><label>Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label><label>Time range<select id="dashboardRange"><option value="all">All time</option><option value="month">Last 30 days</option><option value="recent">Last 10 games</option></select></label></div>
           <div id="recordsDashboardContent"></div>
         </div>
@@ -369,6 +369,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=15ee938f350f"></script>
+  <script src="js/records.js?v=68ab7e4b8840"></script>
 </body>
 </html>
