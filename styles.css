@@ -259,6 +259,11 @@ input  { font-family: inherit; outline: none; }
 .records-match-team + .records-match-team { border-left: 1px solid var(--line-warm); }
 .records-match-team strong { color: var(--crystal); font-size: 13px; }
 .records-match-team.orange strong { color: var(--orange-lt); }
+.records-match-team.winner { background: rgba(68,196,236,.1); }
+.records-match-team.orange.winner { background: rgba(232,128,64,.1); }
+.records-match-team.winner > strong { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.records-match-winner { padding: 4px 9px; border-radius: 999px; background: var(--crystal); color: var(--bg); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.records-match-team.orange .records-match-winner { background: var(--orange-lt); }
 .records-match-team > div { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; }
 .records-match-player, .records-champion-stats > div { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 .records-match-player img, .records-champion-stats img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }

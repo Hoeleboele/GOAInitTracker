@@ -512,6 +512,9 @@ test('group games and player statistics are shared across devices', async ({ bro
   await first.selectOption('#historyWinTypeFilter', 'end-game-push');
   await first.selectOption('#historyWinnerFilter', 'blue');
   await expect(first.locator('#recordsHistoryResults .records-match')).toHaveCount(1);
+  await expect(first.locator('#recordsHistoryResults .records-match-team.blue')).toHaveClass(/winner/);
+  await expect(first.locator('#recordsHistoryResults .records-match-team.blue .records-match-winner')).toHaveText('Winner');
+  await expect(first.locator('#recordsHistoryResults .records-match-team.orange')).not.toHaveClass(/winner/);
   await first.click('#clearHistoryFilters');
 
   await second.goto(url);

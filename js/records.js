@@ -142,7 +142,13 @@ window.GoA = window.GoA || {};
   }
 
   function matchCard(game, idAttribute = 'data-game-id') {
-    const teams = ['blue', 'orange'].map(team => '<div class="records-match-team ' + team + '"><strong>' + (team === 'blue' ? 'Blue' : 'Orange') + (game.winner === team ? ' · Winner' : '') + '</strong><div>' + game.players.filter(player => player.team === team).map(player => '<span class="records-match-player"><img src="' + escape(GoA.charIconPath(player.champion)) + '" alt=""><span>' + escape(player.name) + '<small>' + escape(championName(player.champion)) + '</small></span></span>').join('') + '</div></div>').join('');
+    const teams = ['blue', 'orange'].map(team => {
+      const isWinner = game.winner === team;
+      return '<div class="records-match-team ' + team + (isWinner ? ' winner' : '') + '"><strong>' + (team === 'blue' ? 'Blue' : 'Orange') +
+        (isWinner ? '<span class="records-match-winner">Winner</span>' : '') + '</strong><div>' +
+        game.players.filter(player => player.team === team).map(player => '<span class="records-match-player"><img src="' + escape(GoA.charIconPath(player.champion)) + '" alt=""><span>' + escape(player.name) + '<small>' + escape(championName(player.champion)) + '</small></span></span>').join('') +
+        '</div></div>';
+    }).join('');
     const date = new Date(game.createdAt);
     const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
     const dateText = dateLabel + (game.dayNumber == null ? '' : ' · ' + dayGameLabel(game.dayNumber));
