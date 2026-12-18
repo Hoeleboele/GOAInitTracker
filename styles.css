@@ -266,8 +266,12 @@ input  { font-family: inherit; outline: none; }
 .records-empty { text-align: center; padding: 70px 16px; }
 .records-empty h3 { font-size: 16px; }
 .records-stat { border-bottom: 1px solid var(--line-warm); }
-.records-stat summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; padding: 16px 4px; list-style: none; }
+.records-stat summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; padding: 16px 4px; list-style: none; }
 .records-stat summary::-webkit-details-marker { display: none; }
+.records-stat--self > summary { background: rgba(243, 207, 112, .12); box-shadow: inset 3px 0 #f3cf70; }
+.records-stat-self-label { color: #f3cf70; font-size: 11px; font-weight: 700; }
+.records-stat-player { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.records-stat-player .records-league-badge { flex: 0 0 36px; width: 36px; height: 36px; }
 .records-stat summary strong::after { content: ' +'; color: var(--muted); }
 .records-stat[open] summary strong::after { content: ' −'; }
 .records-stat b { color: var(--crystal-lt); font-size: 18px; }

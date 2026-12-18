@@ -88,11 +88,13 @@ test('Elo placements and team ratings replay deterministically after history cha
   await page.click('#recordsRosterToggle');
   await expect(page.locator('#recordsRoster li', { hasText: 'Dana' })).toContainText('Placement 0/3');
   await page.click('#statsTab');
+  await expect(page.getByLabel('Sort players')).toHaveValue('elo');
   const alice = page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' });
   const bob = page.locator('#recordsStatsList .records-stat', { hasText: 'Bob' });
   await expect(alice).toContainText('Placement 2/3');
   await expect(alice).not.toContainText('Elo');
   await expect(alice.locator('.records-league')).toHaveClass(/records-league--unranked/);
+  await expect(alice.locator('summary .records-league-badge--unranked')).toBeVisible();
   await page.click('#dashboardTab');
   const dashboard = page.locator('#recordsDashboardContent');
   const rating = dashboard.locator('.records-rating');
@@ -123,11 +125,18 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(alice).toContainText('Silver');
   await expect(bob).toContainText('Silver');
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
-  await page.selectOption('#playerStatsSort', 'elo');
   await expect(page.locator('#recordsStatsList .records-stat summary strong')).toHaveText(['Alice', 'Bob', 'Carol']);
+  const highlighted = page.locator('#recordsStatsList .records-stat--self');
+  for (const sort of ['elo', 'winRate', 'wins', 'games', 'name']) {
+    await page.getByLabel('Sort players').selectOption(sort);
+    await expect(highlighted.locator('summary strong')).toHaveText(['Alice']);
+    await expect(highlighted.getByText('You', { exact: true })).toBeVisible();
+  }
+  await expect(highlighted.locator('summary')).toHaveCSS('background-color', 'rgba(243, 207, 112, 0.12)');
   games.reverse();
   await page.click('#refreshRecords');
   await expect(alice).toContainText('Silver');
+  await expect(page.getByLabel('Sort players')).toHaveValue('name');
   await page.click('#dashboardTab');
   await expect(rating).toHaveText('Rating: Elo 1011');
   await expect(dashboard.locator('.records-elo-delta')).toHaveText('−39 last game');
@@ -142,6 +151,12 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
   await page.click('#dashboardTab');
   await expect(rating).toHaveText('Rating: Elo 925');
+
+  await page.click('#changeGroup');
+  await page.click('#joinGroupForm button');
+  await page.click('#statsTab');
+  await expect(page.getByLabel('Sort players')).toHaveValue('elo');
+  await expect(page.locator('#recordsStatsList .records-stat summary strong')).toHaveText(['Bob', 'Alice', 'Carol']);
 });
 
 test('season management confirms rollover, resets Elo, and keeps past dashboards available', async ({ page }) => {
@@ -260,12 +275,12 @@ test('editing the game of the day reorders history and Elo across lineups', asyn
   await expect(rating).toHaveText('Elo 1083');
 });
 
-test('ranked losses use 75% of the Elo change while upset wins keep full gains', async ({ page }) => {
+test('loss protection starts after placements, is spent on a loss, and returns after a ranked win', async ({ page }) => {
   const players = [
     { name: 'Alice', champion: 'arien', team: 'blue' },
     { name: 'Bob', champion: 'bain', team: 'orange' },
   ];
-  let games = [1, 2, 3].map(day => ({
+  const games = [1, 2, 3].map(day => ({
     id: String(day), createdAt: `2026-06-0${day}T12:00:00.000Z`,
     winner: 'blue', winType: 'kills', players,
   }));
@@ -286,17 +301,19 @@ test('ranked losses use 75% of the Elo change while upset wins keep full gains',
   await page.selectOption('#dashboardPlayer', 'bob');
   await expect(rating).toHaveText('Elo 890');
 
-  games.push({ id: '4', createdAt: '2026-06-04T12:00:00.000Z', winner: 'blue', winType: 'kills', players });
-  await page.click('#refreshRecords');
-  await expect(rating).toHaveText('Elo 875');
-  await page.selectOption('#dashboardPlayer', 'alice');
-  await expect(rating).toHaveText('Elo 1120');
-
-  games = games.map(game => game.id === '4' ? { ...game, winner: 'orange' } : game);
-  await page.click('#refreshRecords');
-  await expect(rating).toHaveText('Elo 1050');
-  await page.selectOption('#dashboardPlayer', 'bob');
-  await expect(rating).toHaveText('Elo 956');
+  for (const [winner, bobElo, bobChange] of [
+    ['blue', 875, '−15'],
+    ['blue', 858, '−17'],
+    ['orange', 930, '+72'],
+    ['blue', 911, '−19'],
+    ['blue', 890, '−21'],
+  ]) {
+    const day = games.length + 1;
+    games.push({ id: String(day), createdAt: `2026-06-0${day}T12:00:00.000Z`, winner, winType: 'kills', players });
+    await page.click('#refreshRecords');
+    await expect(rating).toHaveText('Elo ' + bobElo);
+    await expect(page.locator('.records-elo-delta span').first()).toHaveText(bobChange);
+  }
 });
 
 test('player leagues change at each Elo boundary', async ({ page }) => {
@@ -311,20 +328,20 @@ test('player leagues change at each Elo boundary', async ({ page }) => {
     Diamond: '5.88% 97.95%', Emerald: '94.12% 58.29%', Master: '94.12% 97.95%',
   };
   const cases = [
-    { score: 799, league: 'Wood', results: 'LLWLLW' + 'L'.repeat(19) },
-    { score: 800, league: 'Iron', results: 'LLW' + 'L'.repeat(15) },
-    { score: 899, league: 'Iron', results: 'LLLLLLLWL' },
-    { score: 900, league: 'Bronze', results: 'LLLLWWLLLLL' },
-    { score: 999, league: 'Bronze', results: 'WWLWWWLLL' },
-    { score: 1000, league: 'Silver', results: 'LLWLWLLW' },
-    { score: 1099, league: 'Silver', results: 'LLLWLWLWWW' },
+    { score: 799, league: 'Wood', results: 'LLLLLW' + 'L'.repeat(10) },
+    { score: 800, league: 'Iron', results: 'LLW' + 'L'.repeat(10) },
+    { score: 899, league: 'Iron', results: 'WWWLLLLL' },
+    { score: 900, league: 'Bronze', results: 'LLLLWLL' },
+    { score: 999, league: 'Bronze', results: 'WWWWWLLLLW' },
+    { score: 1000, league: 'Silver', results: 'LLWWLLW' },
+    { score: 1099, league: 'Silver', results: 'LLWWLWWW' },
     { score: 1100, league: 'Gold', results: 'WWW' },
-    { score: 1199, league: 'Gold', results: 'LLLWLWWWWWWWWW' },
-    { score: 1200, league: 'Diamond', results: 'WWWLWWWWWWWW' },
-    { score: 1299, league: 'Diamond', results: 'LLWWWWLL' + 'W'.repeat(18) },
-    { score: 1300, league: 'Emerald', results: 'WWLLWLWWL' + 'W'.repeat(17) },
-    { score: 1399, league: 'Emerald', results: 'LLL' + 'W'.repeat(8) + 'L'.repeat(5) + 'W'.repeat(34) },
-    { score: 1400, league: 'Master', results: 'LLL' + 'W'.repeat(6) + 'L'.repeat(6) + 'W'.repeat(35) },
+    { score: 1199, league: 'Gold', results: 'WWLLWL' + 'W'.repeat(8) },
+    { score: 1200, league: 'Diamond', results: 'WWL' + 'W'.repeat(9) },
+    { score: 1299, league: 'Diamond', results: 'LLWWLWLWLWLWWL' + 'W'.repeat(15) },
+    { score: 1300, league: 'Emerald', results: 'LLWWLWLWLWL' + 'W'.repeat(18) },
+    { score: 1399, league: 'Emerald', results: 'LLWWL' + 'W'.repeat(87) },
+    { score: 1400, league: 'Master', results: 'LLWWL' + 'W'.repeat(88) },
   ];
   const games = [];
   cases.forEach(({ score, results }) => {
@@ -355,6 +372,11 @@ test('player leagues change at each Elo boundary', async ({ page }) => {
   await page.click('#statsTab');
   for (const { score, league } of cases) {
     const row = page.locator('#recordsStatsList .records-stat').filter({ has: page.getByText('P' + score, { exact: true }) });
+    const badgeSelector = 'summary .records-league-badge--' + league.toLowerCase();
+    const badge = row.locator(badgeSelector);
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveCSS('background-position', positions[league]);
+    await expect(row.locator(badgeSelector + ' + span > strong')).toHaveText('P' + score);
     await expect(row.locator('summary small')).toContainText(league);
     await expect(row.locator('.records-league')).toHaveClass(new RegExp('records-league--' + league.toLowerCase()));
     await expect(row.locator('.records-league')).toHaveCSS('color', colors[league]);
@@ -839,10 +861,10 @@ test('dashboard charts Elo, splits team sizes and filters by time range', async 
   const sizes = dashboard.locator('.records-team-size');
   const played = dashboard.locator('.records-summary-card strong').first();
 
-  await expect(rating).toHaveText('Rating: Elo 1152');
-  await expect(dashboard.locator('.records-elo-delta')).toHaveText('+38 last game · −13 over last 5 games');
-  await expect(dashboard.locator('.records-elo-history .records-dashboard-hint')).toHaveText('Peak Elo 1177 · +52 over 9 games');
-  await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 9 games, from 1100 to 1152, peak 1177');
+  await expect(rating).toHaveText('Rating: Elo 1149');
+  await expect(dashboard.locator('.records-elo-delta')).toHaveText('+38 last game · −15 over last 5 games');
+  await expect(dashboard.locator('.records-elo-history .records-dashboard-hint')).toHaveText('Peak Elo 1175 · +49 over 9 games');
+  await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 9 games, from 1100 to 1149, peak 1175');
   await expect(chart.locator('.records-elo-peak')).toHaveCount(1);
   await expect(chart.locator('.records-elo-boundary text')).toHaveText(['Gold 1100', 'Diamond 1200']);
   await expect(sizes).toHaveText(['1v18 wins / 8 games (100%)', '2v22 wins / 4 games (50%)']);
@@ -851,8 +873,8 @@ test('dashboard charts Elo, splits team sizes and filters by time range', async 
   await page.selectOption('#dashboardRange', 'month');
   await expect(played).toHaveText('4');
   await expect(sizes).toHaveText(['2v22 wins / 4 games (50%)']);
-  await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 4 games, from 1177 to 1152, peak 1177');
-  await expect(rating).toHaveText('Rating: Elo 1152');
+  await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 4 games, from 1175 to 1149, peak 1175');
+  await expect(rating).toHaveText('Rating: Elo 1149');
 
   await page.selectOption('#dashboardRange', 'recent');
   await expect(played).toHaveText('10');

@@ -35,6 +35,7 @@ window.GoA = window.GoA || {};
 
   function selectView(view) {
     if (view === 'entry') {
+      element('playerStatsSort').value = 'elo';
       const hasName = !!normalizeName(GoA.getPlayerName());
       element('joinGroup').textContent = hasName ? 'Open group' : 'View as spectator';
       element('spectateGroup').hidden = !hasName;
@@ -219,7 +220,9 @@ window.GoA = window.GoA || {};
           }
           return;
         }
-        const change = won ? Math.max(1, Math.round(amount)) : -Math.max(1, Math.round(amount * 0.75));
+        const previousChange = rating.history[rating.history.length - 1].change;
+        const lossMultiplier = previousChange === null || previousChange > 0 ? 0.75 : 1;
+        const change = won ? Math.max(1, Math.round(amount)) : -Math.max(1, Math.round(amount * lossMultiplier));
         rating.score += change;
         rating.history.push({ id: game.id, score: rating.score, change });
       }));
@@ -248,6 +251,11 @@ window.GoA = window.GoA || {};
 
   const leagueName = league => league.charAt(0).toUpperCase() + league.slice(1);
   const signed = value => (value > 0 ? '+' : value < 0 ? '−' : '±') + Math.abs(value);
+
+  function leagueBadge(league, decorative = false) {
+    return '<span class="records-league-badge records-league-badge--' + league + '"' +
+      (decorative ? ' aria-hidden="true"' : ' role="img" aria-label="' + leagueName(league) + ' badge"') + '></span>';
+  }
 
   function eloChart(scores) {
     const width = 400, height = 160, padX = 6, padY = 14;
@@ -497,7 +505,7 @@ window.GoA = window.GoA || {};
         '</small><strong>' + escape(championName(id)) + '</strong></span></li>' : '';
     }).filter(Boolean).join('');
     content.innerHTML =
-      '<div class="records-dashboard-rating' + (canCustomize ? ' has-settings' : '') + '" style="--dashboard-accent:' + escape(accent) + '">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + '<span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
+      '<div class="records-dashboard-rating' + (canCustomize ? ' has-settings' : '') + '" style="--dashboard-accent:' + escape(accent) + '">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + leagueBadge(league) + '<div>' +
       '<p class="records-dashboard-player-name">' + escape(names.get(selectedPlayer)) + '</p>' +
       '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
       '<p class="records-rating">Rating: <strong>' + ratingLabel(rating) + '</strong></p>' +
@@ -633,10 +641,14 @@ window.GoA = window.GoA || {};
     const percentage = (wins, games) => Math.round(wins / games * 100) + '%';
     const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player, rating: ratings.get(playerKey(player.name)) || startingRating() }));
     playerStandings.sort((first, second) => compareStandings(first, second, element('playerStatsSort').value));
+    const ownPlayer = playerKey(GoA.getPlayerName());
     element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => {
       const league = leagueFor(player.rating);
       const label = isPlaced(player.rating) ? leagueName(league) : ratingLabel(player.rating);
-      return '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>';
+      const isOwnPlayer = ownPlayer && playerKey(player.name) === ownPlayer;
+      return '<details class="records-stat' + (isOwnPlayer ? ' records-stat--self' : '') + '"><summary><span class="records-stat-player">' + leagueBadge(league, true) +
+        '<span><strong>' + escape(player.name) + '</strong>' + (isOwnPlayer ? ' <span class="records-stat-self-label">You</span>' : '') +
+        '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>';
     }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
     const championStandings = Array.from(champions.entries()).map(([id, stats]) => ({ name: championName(id), id, stats }));
     championStandings.sort((first, second) => compareStandings(first, second, element('championStatsSort').value));
