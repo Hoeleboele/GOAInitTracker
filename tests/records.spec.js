@@ -536,7 +536,8 @@ test('player dashboard derives group results and opens matches from history', as
   await expect(dashboard.locator('.records-champion-total', { hasText: 'Arien' })).toContainText('3 wins / 4 games');
   await expect(dashboard.locator('.records-champion-total', { hasText: 'Arien' })).toContainText('75%');
   await expect(dashboard.locator('.records-dashboard-row', { hasText: 'Bob' })).toContainText('3 wins / 6 games (50%)');
-  await expect(dashboard).toContainText('Carol — 6 games together');
+  await expect(dashboard.locator('.records-stat', { hasText: 'Carol' })).toContainText('6 games · 3 wins · 3 losses');
+  await expect(dashboard.locator('.records-stat', { hasText: 'Carol' })).toContainText('50%');
   await expect(dashboard.locator('[data-dashboard-game]:visible')).toHaveCount(3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -581,6 +582,72 @@ test('player dashboard derives group results and opens matches from history', as
   games = [];
   await page.click('#refreshRecords');
   await expect(dashboard).toContainText('No player games yet');
+});
+
+test('dashboard ranks teammates by shared games, wins and losses within the selected filters', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const day = 24 * 60 * 60 * 1000;
+  const games = Array.from({ length: 12 }, (_, index) => ({
+    id: 'game-' + index,
+    season: 2,
+    createdAt: new Date(Date.now() - (index < 8 ? index + 1 : 40 + index) * day).toISOString(),
+    winner: index < 4 || index >= 10 ? 'blue' : 'orange',
+    winType: 'kills',
+    players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' },
+      { name: index < 6 ? (index === 0 ? 'CA ROL' : 'Carol') : index < 10 ? 'Dana' : index === 10 ? 'Eve' : 'Frank', champion: 'cutter', team: 'blue' },
+      { name: 'Bob', champion: 'bain', team: 'orange' },
+    ],
+  }));
+  games.push({
+    id: 'previous-season', season: 1, createdAt: new Date().toISOString(), winner: 'orange', winType: 'kills',
+    players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' },
+      { name: 'Frank', champion: 'cutter', team: 'blue' },
+      { name: 'Carol', champion: 'bain', team: 'orange' },
+    ],
+  });
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 2, games } }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+
+  const teammates = page.locator('#recordsDashboardContent details').filter({ has: page.locator('summary', { hasText: 'Teammates' }) });
+  const rows = teammates.locator('.records-stat:visible');
+  await expect(rows.locator('strong')).toHaveText(['CA ROL', 'Dana', 'Eve']);
+  await expect(rows.nth(0)).toContainText('6 games · 4 wins · 2 losses');
+  await expect(rows.nth(0)).toContainText('67%');
+  await expect(rows.nth(1)).toContainText('4 games · 0 wins · 4 losses');
+  await expect(rows.nth(1)).toContainText('0%');
+  await teammates.getByRole('button', { name: 'Load more' }).click();
+  await expect(rows.locator('strong')).toHaveText(['CA ROL', 'Dana', 'Eve', 'Frank']);
+  await expect(teammates).not.toContainText('Bob');
+  await teammates.getByRole('button', { name: 'Show less' }).click();
+  await expect(rows).toHaveCount(3);
+
+  await teammates.getByLabel('Sort teammates').selectOption('losses');
+  await expect(rows.locator('strong')).toHaveText(['Dana', 'CA ROL', 'Eve']);
+  await teammates.getByLabel('Sort teammates').selectOption('wins');
+  await expect(rows.locator('strong')).toHaveText(['CA ROL', 'Eve', 'Frank']);
+  await expect(rows.nth(1)).toContainText('1 game · 1 win · 0 losses');
+  await expect(rows.nth(1)).toContainText('100%');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.selectOption('#dashboardRange', 'month');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('2 games · 0 wins · 2 losses');
+  await page.selectOption('#dashboardRange', 'recent');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('4 games · 0 wins · 4 losses');
+  await page.selectOption('#dashboardRange', 'all');
+  await page.selectOption('#dashboardSeason', '1');
+  await expect(rows.locator('strong')).toHaveText(['Frank']);
+  await expect(rows.first()).toContainText('1 game · 0 wins · 1 loss');
+  await page.selectOption('#dashboardPlayer', 'carol');
+  await expect(teammates).toContainText('No teammates yet.');
 });
 
 test('dashboard sections collapse and list previews expand independently within a season', async ({ page }) => {
