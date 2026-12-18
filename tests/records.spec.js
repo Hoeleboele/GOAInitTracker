@@ -91,24 +91,37 @@ test('Elo placements and team ratings replay deterministically after history cha
   const alice = page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' });
   const bob = page.locator('#recordsStatsList .records-stat', { hasText: 'Bob' });
   await expect(alice).toContainText('Placement 2/3');
-  await expect(alice).not.toContainText('Elo 1076');
+  await expect(alice).not.toContainText('Elo');
   await expect(alice.locator('.records-league')).toHaveClass(/records-league--unranked/);
   await page.click('#dashboardTab');
-  await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 1076 (Placement 2/3)');
+  const dashboard = page.locator('#recordsDashboardContent');
+  const rating = dashboard.locator('.records-rating');
+  await expect(rating).toHaveText('Rating: Placement 2/3');
+  await expect(dashboard.locator('.records-elo-delta, .records-elo-history')).toHaveCount(0);
   await expect(page.getByRole('img', { name: 'Unranked badge' })).toHaveClass(/records-league-badge--unranked/);
 
   games.unshift(game('c', 3, 'blue'));
   await page.click('#refreshRecords');
-  await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 1101');
+  await expect(rating).toHaveText('Rating: Elo 1100');
   await expect(page.getByRole('img', { name: 'Gold badge' })).toHaveClass(/records-league-badge--gold/);
+  await expect(dashboard.getByRole('img', { name: 'Starting Elo 1100 after placements' })).toBeVisible();
+  await expect(dashboard.locator('.records-elo-delta')).toHaveCount(0);
+  await expect(page.locator('#recordsRoster li', { hasText: 'Bob' })).toContainText('Elo 890');
   await page.click('#statsTab');
   await expect(bob).toContainText('Iron');
+
+  games = games.map(game => game.id === 'c' ? { ...game, winner: 'orange' } : game);
+  await page.click('#refreshRecords');
+  await expect(alice).toContainText('Silver');
+  await expect(bob).toContainText('Bronze');
+  await expect(page.locator('#recordsRoster li', { hasText: 'Alice' })).toContainText('Elo 1050');
+  await expect(page.locator('#recordsRoster li', { hasText: 'Bob' })).toContainText('Elo 950');
 
   const lineup = [...players, { name: 'Carol', champion: 'cutter', team: 'orange' }];
   games.unshift(game('d', 3, 'orange', lineup));
   await page.click('#refreshRecords');
   await expect(alice).toContainText('Silver');
-  await expect(bob).toContainText('Bronze');
+  await expect(bob).toContainText('Silver');
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
   await page.selectOption('#playerStatsSort', 'elo');
   await expect(page.locator('#recordsStatsList .records-stat summary strong')).toHaveText(['Alice', 'Bob', 'Carol']);
@@ -116,7 +129,8 @@ test('Elo placements and team ratings replay deterministically after history cha
   await page.click('#refreshRecords');
   await expect(alice).toContainText('Silver');
   await page.click('#dashboardTab');
-  await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 1040');
+  await expect(rating).toHaveText('Rating: Elo 1011');
+  await expect(dashboard.locator('.records-elo-delta')).toHaveText('−39 last game');
 
   await page.click('#historyTab');
   await page.locator('[data-game-id="a"] [data-edit-game]').click();
@@ -127,7 +141,7 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(bob).toContainText('Silver');
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
   await page.click('#dashboardTab');
-  await expect(page.locator('#recordsDashboardContent .records-rating')).toHaveText('Rating: Elo 999');
+  await expect(rating).toHaveText('Rating: Elo 925');
 });
 
 test('season management confirms rollover, resets Elo, and keeps past dashboards available', async ({ page }) => {
@@ -167,7 +181,7 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
   await page.locator('#recordsSeasonControls summary').click();
   await page.click('#dashboardTab');
   const rating = page.locator('#recordsDashboardContent .records-rating');
-  await expect(rating).toContainText('Elo 1101');
+  await expect(rating).toHaveText('Rating: Elo 1100');
 
   page.once('dialog', dialog => dialog.dismiss());
   await page.click('#endSeason');
@@ -177,20 +191,20 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
   await page.click('#endSeason');
   await expect(page.locator('#recordsSeason')).toHaveText('Season 2');
   await expect(page.locator('#dashboardSeason')).toHaveValue('2');
-  await expect(rating).toContainText('Elo 1000 (Placement 0/3)');
+  await expect(rating).toHaveText('Rating: Placement 0/3');
   await expect(page.locator('#recordsTotalGames')).toHaveText('3');
 
   await page.selectOption('#dashboardSeason', '1');
-  await expect(rating).toContainText('Elo 1101');
+  await expect(rating).toHaveText('Rating: Elo 1100');
   await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveCount(3);
   await page.selectOption('#dashboardPlayer', 'bob');
-  await expect(rating).toContainText('Elo 899');
+  await expect(rating).toHaveText('Rating: Elo 890');
   await page.selectOption('#dashboardSeason', '2');
-  await expect(rating).toContainText('Elo 1000 (Placement 0/3)');
+  await expect(rating).toHaveText('Rating: Placement 0/3');
   page.once('dialog', dialog => dialog.accept());
   await page.click('#undoSeason');
   await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
-  await expect(rating).toContainText('Elo 899');
+  await expect(rating).toHaveText('Rating: Elo 890');
   await expect(page.locator('#undoSeason')).toBeHidden();
   expect(actions).toEqual(['end', 'undo']);
 
@@ -198,19 +212,22 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
   games.unshift({ ...games[0], id: 'new-season', season: 2 });
   await page.click('#refreshRecords');
   await expect(page.locator('#dashboardSeason')).toHaveValue('2');
-  await expect(rating).toContainText('Elo 957 (Placement 1/3)');
+  await expect(rating).toHaveText('Rating: Placement 1/3');
   await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveAttribute('data-dashboard-game', 'new-season');
   await page.selectOption('#dashboardSeason', '1');
-  await expect(rating).toContainText('Elo 899');
+  await expect(rating).toHaveText('Rating: Elo 890');
 });
 
 test('editing the game of the day reorders history and Elo across lineups', async ({ page }) => {
   const alice = { name: 'Alice', champion: 'arien', team: 'blue' };
+  const bob = { name: 'Bob', champion: 'bain', team: 'orange' };
   const games = [
-    { id: 'win', createdAt: '2026-06-01T18:00:00.000Z', dayNumber: 1, winner: 'blue', winType: 'kills',
-      players: [alice, { name: 'Bob', champion: 'bain', team: 'orange' }] },
-    { id: 'loss', createdAt: '2026-06-01T10:00:00.000Z', dayNumber: 2, winner: 'orange', winType: 'kills',
+    { id: 'win', createdAt: '2026-06-04T18:00:00.000Z', dayNumber: 1, winner: 'blue', winType: 'kills',
+      players: [alice, bob] },
+    { id: 'loss', createdAt: '2026-06-04T10:00:00.000Z', dayNumber: 2, winner: 'orange', winType: 'kills',
       players: [alice, { name: 'Carol', champion: 'cutter', team: 'orange' }] },
+    ...[1, 2, 3].map(day => ({ id: 'placement-' + day, createdAt: `2026-06-0${day}T12:00:00.000Z`,
+      winner: 'blue', winType: 'kills', players: [alice, bob] })),
   ];
   await page.route('**/api/groups**', route => {
     const request = route.request();
@@ -227,11 +244,11 @@ test('editing the game of the day reorders history and Elo across lineups', asyn
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('#joinGroupForm button');
-  const dates = page.locator('#recordsHistoryResults .records-match time');
+  const dates = page.locator('#recordsHistoryResults time[datetime^="2026-06-04"]');
   await expect(dates).toHaveText([/2nd game of the day/, /1st game of the day/]);
   await page.click('#dashboardTab');
   const rating = page.locator('#recordsDashboardContent .records-rating strong');
-  await expect(rating).toHaveText('Elo 995');
+  await expect(rating).toHaveText('Elo 1077');
   await page.click('#historyTab');
   await page.locator('[data-game-id="win"] [data-edit-game]').click();
   const number = page.getByRole('spinbutton', { name: 'Game of the day' });
@@ -240,10 +257,10 @@ test('editing the game of the day reorders history and Elo across lineups', asyn
   await page.getByRole('button', { name: 'Save game' }).click();
   await expect(dates).toHaveText([/3rd game of the day/, /2nd game of the day/]);
   await page.click('#dashboardTab');
-  await expect(rating).toHaveText('Elo 1005');
+  await expect(rating).toHaveText('Elo 1083');
 });
 
-test('three-game streaks move about a division and stronger opponents soften losses', async ({ page }) => {
+test('ranked losses use 75% of the Elo change while upset wins keep full gains', async ({ page }) => {
   const players = [
     { name: 'Alice', champion: 'arien', team: 'blue' },
     { name: 'Bob', champion: 'bain', team: 'orange' },
@@ -265,22 +282,21 @@ test('three-game streaks move about a division and stronger opponents soften los
   await page.click('#joinGroupForm button');
   await page.click('#dashboardTab');
   const rating = page.locator('#recordsDashboardContent .records-rating strong');
-  await expect(rating).toHaveText('Elo 1101');
+  await expect(rating).toHaveText('Elo 1100');
   await page.selectOption('#dashboardPlayer', 'bob');
-  await expect(rating).toHaveText('Elo 899');
+  await expect(rating).toHaveText('Elo 890');
 
   games.push({ id: '4', createdAt: '2026-06-04T12:00:00.000Z', winner: 'blue', winType: 'kills', players });
   await page.click('#refreshRecords');
-  await expect(rating).toHaveText('Elo 879');
-  const expectedLoss = 899 - Number((await rating.textContent()).replace('Elo ', ''));
-  expect(expectedLoss).toBeLessThan(43);
+  await expect(rating).toHaveText('Elo 875');
+  await page.selectOption('#dashboardPlayer', 'alice');
+  await expect(rating).toHaveText('Elo 1120');
 
   games = games.map(game => game.id === '4' ? { ...game, winner: 'orange' } : game);
   await page.click('#refreshRecords');
-  await expect(rating).toHaveText('Elo 965');
-  const upsetGain = Number((await rating.textContent()).replace('Elo ', '')) - 899;
-  expect(upsetGain).toBeGreaterThan(43);
-  expect(upsetGain).toBeGreaterThan(expectedLoss * 3);
+  await expect(rating).toHaveText('Elo 1050');
+  await page.selectOption('#dashboardPlayer', 'bob');
+  await expect(rating).toHaveText('Elo 956');
 });
 
 test('player leagues change at each Elo boundary', async ({ page }) => {
@@ -295,18 +311,20 @@ test('player leagues change at each Elo boundary', async ({ page }) => {
     Diamond: '5.88% 97.95%', Emerald: '94.12% 58.29%', Master: '94.12% 97.95%',
   };
   const cases = [
-    { score: 796, league: 'Wood', results: 'L'.repeat(11) },
-    { score: 899, league: 'Iron', results: 'LLL' },
-    { score: 900, league: 'Bronze', results: 'LLWLWLLL' },
-    { score: 999, league: 'Bronze', results: 'WLLLWLW' },
-    { score: 1000, league: 'Silver', results: 'WLWLLW' },
-    { score: 1099, league: 'Silver', results: 'LWWLWWW' },
-    { score: 1100, league: 'Gold', results: 'WWLWLWWW' },
-    { score: 1199, league: 'Gold', results: 'WWLWWWWWWWWWW' },
-    { score: 1200, league: 'Diamond', results: 'LWLWWWWWWWWWWW' },
-    { score: 1299, league: 'Diamond', results: 'WWL' + 'W'.repeat(32) },
-    { score: 1300, league: 'Emerald', results: 'W'.repeat(33) },
-    { score: 1400, league: 'Master', results: 'W'.repeat(106) },
+    { score: 799, league: 'Wood', results: 'LLWLLW' + 'L'.repeat(19) },
+    { score: 800, league: 'Iron', results: 'LLW' + 'L'.repeat(15) },
+    { score: 899, league: 'Iron', results: 'LLLLLLLWL' },
+    { score: 900, league: 'Bronze', results: 'LLLLWWLLLLL' },
+    { score: 999, league: 'Bronze', results: 'WWLWWWLLL' },
+    { score: 1000, league: 'Silver', results: 'LLWLWLLW' },
+    { score: 1099, league: 'Silver', results: 'LLLWLWLWWW' },
+    { score: 1100, league: 'Gold', results: 'WWW' },
+    { score: 1199, league: 'Gold', results: 'LLLWLWWWWWWWWW' },
+    { score: 1200, league: 'Diamond', results: 'WWWLWWWWWWWW' },
+    { score: 1299, league: 'Diamond', results: 'LLWWWWLL' + 'W'.repeat(18) },
+    { score: 1300, league: 'Emerald', results: 'WWLLWLWWL' + 'W'.repeat(17) },
+    { score: 1399, league: 'Emerald', results: 'LLL' + 'W'.repeat(8) + 'L'.repeat(5) + 'W'.repeat(34) },
+    { score: 1400, league: 'Master', results: 'LLL' + 'W'.repeat(6) + 'L'.repeat(6) + 'W'.repeat(35) },
   ];
   const games = [];
   cases.forEach(({ score, results }) => {
@@ -736,7 +754,7 @@ test('dashboard sections collapse and list previews expand independently within 
   await expect(views).toHaveText(['Overview', 'Champions', 'Players', 'Trends']);
   await expect(views.first()).toHaveAttribute('aria-selected', 'true');
   await expect(dashboard.locator('.records-summary-card')).toHaveCount(4);
-  await expect(sectionTitles).toHaveText(['Recent form', 'Recent games', 'Elo over time']);
+  await expect(sectionTitles).toHaveText(['Recent form', 'Recent games']);
   await views.first().focus();
   await page.keyboard.press('ArrowRight');
   await expect(views.nth(1)).toBeFocused();
@@ -821,32 +839,31 @@ test('dashboard charts Elo, splits team sizes and filters by time range', async 
   const sizes = dashboard.locator('.records-team-size');
   const played = dashboard.locator('.records-summary-card strong').first();
 
-  await expect(rating).toHaveText('Rating: Elo 1135');
-  await expect(dashboard.locator('.records-elo-delta')).toHaveText('+42 last game · −31 over last 5 games');
-  await expect(dashboard.locator('.records-elo-history .records-dashboard-hint')).toHaveText('Peak Elo 1177 · +135 over 12 games');
-  await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 12 games, from 1000 to 1135, peak 1177');
+  await expect(rating).toHaveText('Rating: Elo 1152');
+  await expect(dashboard.locator('.records-elo-delta')).toHaveText('+38 last game · −13 over last 5 games');
+  await expect(dashboard.locator('.records-elo-history .records-dashboard-hint')).toHaveText('Peak Elo 1177 · +52 over 9 games');
+  await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 9 games, from 1100 to 1152, peak 1177');
   await expect(chart.locator('.records-elo-peak')).toHaveCount(1);
-  await expect(chart.locator('.records-elo-boundary text')).toHaveText(['Silver 1000', 'Gold 1100']);
+  await expect(chart.locator('.records-elo-boundary text')).toHaveText(['Gold 1100', 'Diamond 1200']);
   await expect(sizes).toHaveText(['1v18 wins / 8 games (100%)', '2v22 wins / 4 games (50%)']);
   await expect(played).toHaveText('12');
 
   await page.selectOption('#dashboardRange', 'month');
   await expect(played).toHaveText('4');
   await expect(sizes).toHaveText(['2v22 wins / 4 games (50%)']);
-  await expect(chart).toHaveAttribute('aria-label', /^Elo rating over 4 games/);
-  await expect(rating).toHaveText('Rating: Elo 1135');
+  await expect(chart).toHaveAttribute('aria-label', 'Elo rating over 4 games, from 1177 to 1152, peak 1177');
+  await expect(rating).toHaveText('Rating: Elo 1152');
 
   await page.selectOption('#dashboardRange', 'recent');
   await expect(played).toHaveText('10');
   await expect(sizes).toHaveText(['1v16 wins / 6 games (100%)', '2v22 wins / 4 games (50%)']);
-  await expect(chart).toHaveAttribute('aria-label', /^Elo rating over 10 games/);
+  await expect(chart).toHaveAttribute('aria-label', /^Elo rating over 9 games/);
 
   await page.selectOption('#dashboardRange', 'month');
   await page.selectOption('#dashboardPlayer', 'eve');
   await expect(dashboard).toContainText('No games in this period');
-  await expect(rating).toHaveText('Rating: Elo 1043 (Placement 1/3)');
-  await expect(dashboard.locator('.records-elo-delta')).toHaveText('+43 last game');
-  await expect(chart).toHaveCount(0);
+  await expect(rating).toHaveText('Rating: Placement 1/3');
+  await expect(dashboard.locator('.records-elo-delta, .records-elo-history')).toHaveCount(0);
 });
 
 test('dashboard charts streaks, weekday activity and opposing champions for the selected period', async ({ page }) => {

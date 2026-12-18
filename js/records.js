@@ -188,7 +188,10 @@ window.GoA = window.GoA || {};
   const winRate = (wins, games) => Math.round(wins / games * 100) + '%';
   const currentSeason = () => group.currentSeason ?? 1;
   const seasonGames = season => group.games.filter(game => (game.season ?? 1) === season);
-  const startingRating = () => ({ score: 1000, games: 0, history: [] });
+  const placementEloByWins = [890, 950, 1050, 1100];
+  const placementGames = placementEloByWins.length - 1;
+  const startingRating = () => ({ score: 1000, games: 0, placementWins: 0, history: [] });
+  const isPlaced = rating => rating.games >= placementGames;
 
   function calculateRatings(games) {
     const ratings = new Map();
@@ -203,11 +206,21 @@ window.GoA = window.GoA || {};
       game.players.forEach(player => teams[player.team].push(ratingFor(player.name)));
       const average = team => teams[team].reduce((total, rating) => total + rating.score, 0) / teams[team].length;
       const blueExpected = 1 / (1 + Math.pow(10, (average('orange') - average('blue')) / 400));
-      const amount = Math.max(1, Math.round(86 * (game.winner === 'blue' ? 1 - blueExpected : blueExpected)));
+      const amount = 86 * (game.winner === 'blue' ? 1 - blueExpected : blueExpected);
       ['blue', 'orange'].forEach(team => teams[team].forEach(rating => {
-        const change = team === game.winner ? amount : -amount;
-        rating.score += change;
+        const won = team === game.winner;
+        const wasPlaced = isPlaced(rating);
         rating.games++;
+        if (!wasPlaced) {
+          if (won) rating.placementWins++;
+          if (isPlaced(rating)) {
+            rating.score = placementEloByWins[rating.placementWins];
+            rating.history.push({ id: game.id, score: rating.score, change: null });
+          }
+          return;
+        }
+        const change = won ? Math.max(1, Math.round(amount)) : -Math.max(1, Math.round(amount * 0.75));
+        rating.score += change;
         rating.history.push({ id: game.id, score: rating.score, change });
       }));
     });
@@ -215,18 +228,21 @@ window.GoA = window.GoA || {};
   }
 
   function ratingLabel(rating) {
-    return rating && rating.games >= 3 ? 'Elo ' + rating.score : 'Placement ' + (rating ? rating.games : 0) + '/3';
+    return rating && isPlaced(rating) ? 'Elo ' + rating.score : 'Placement ' + (rating?.games ?? 0) + '/' + placementGames;
   }
 
   function leagueFor(rating) {
-    if (rating.games < 3) return 'unranked';
-    if (rating.score < 800) return 'wood';
-    if (rating.score < 900) return 'iron';
-    if (rating.score < 1000) return 'bronze';
-    if (rating.score < 1100) return 'silver';
-    if (rating.score < 1200) return 'gold';
-    if (rating.score < 1300) return 'diamond';
-    if (rating.score < 1400) return 'emerald';
+    return isPlaced(rating) ? leagueForScore(rating.score) : 'unranked';
+  }
+
+  function leagueForScore(score) {
+    if (score < 800) return 'wood';
+    if (score < 900) return 'iron';
+    if (score < 1000) return 'bronze';
+    if (score < 1100) return 'silver';
+    if (score < 1200) return 'gold';
+    if (score < 1300) return 'diamond';
+    if (score < 1400) return 'emerald';
     return 'master';
   }
 
@@ -241,12 +257,13 @@ window.GoA = window.GoA || {};
     const x = index => padX + (scores.length === 1 ? (width - padX * 2) / 2 : index * (width - padX * 2) / (scores.length - 1));
     const y = score => padY + (max - score) * (height - padY * 2) / (max - min);
     const boundaryScores = [800, 900, 1000, 1100, 1200, 1300, 1400].filter(score => score > min && score < max);
-    const boundary = (score, markup) => '<g class="records-elo-boundary records-league--' + leagueFor({ games: 3, score }) + '">' + markup + '</g>';
+    const boundary = (score, markup) => '<g class="records-elo-boundary records-league--' + leagueForScore(score) + '">' + markup + '</g>';
     const boundaryLines = boundaryScores.map(score => boundary(score, '<line x1="0" x2="' + width + '" y1="' + y(score).toFixed(1) + '" y2="' + y(score).toFixed(1) + '"></line>')).join('');
-    const boundaryLabels = boundaryScores.map(score => boundary(score, '<text x="' + (width - 4) + '" y="' + (y(score) - 4).toFixed(1) + '" text-anchor="end">' + leagueName(leagueFor({ games: 3, score })) + ' ' + score + '</text>')).join('');
+    const boundaryLabels = boundaryScores.map(score => boundary(score, '<text x="' + (width - 4) + '" y="' + (y(score) - 4).toFixed(1) + '" text-anchor="end">' + leagueName(leagueForScore(score)) + ' ' + score + '</text>')).join('');
     const peak = scores.lastIndexOf(Math.max(...scores));
     const last = scores.length - 1;
-    return '<svg class="records-elo-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="Elo rating over ' + gameCount(last) + ', from ' + scores[0] + ' to ' + scores[last] + ', peak ' + scores[peak] + '">' + boundaryLines +
+    const description = last ? 'Elo rating over ' + gameCount(last) + ', from ' + scores[0] + ' to ' + scores[last] + ', peak ' + scores[peak] : 'Starting Elo ' + scores[0] + ' after placements';
+    return '<svg class="records-elo-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + description + '">' + boundaryLines +
       '<polyline class="records-elo-line" points="' + scores.map((score, index) => x(index).toFixed(1) + ',' + y(score).toFixed(1)).join(' ') + '"></polyline>' + boundaryLabels +
       '<circle class="records-elo-peak" cx="' + x(peak).toFixed(1) + '" cy="' + y(scores[peak]).toFixed(1) + '" r="5"></circle>' +
       '<circle class="records-elo-current" cx="' + x(last).toFixed(1) + '" cy="' + y(scores[last]).toFixed(1) + '" r="3.5"></circle></svg>';
@@ -436,12 +453,18 @@ window.GoA = window.GoA || {};
     const ratings = season === activeSeason && currentRatings ? currentRatings : calculateRatings(selectedSeasonGames);
     const rating = ratings.get(selectedPlayer) || startingRating();
     const league = leagueFor(rating);
-    const recentChanges = rating.history.slice(-5);
+    const recentChanges = rating.history.slice(-5).filter(entry => entry.change !== null);
     const recentChange = recentChanges.reduce((total, entry) => total + entry.change, 0);
     const lastChange = recentChanges.length ? recentChanges[recentChanges.length - 1].change : 0;
     const gameIds = new Set(games.map(game => game.id));
     const periodHistory = rating.history.filter(entry => gameIds.has(entry.id));
-    const eloScores = periodHistory.length ? [periodHistory[0].score - periodHistory[0].change, ...periodHistory.map(entry => entry.score)] : [];
+    const eloScores = periodHistory.map(entry => entry.score);
+    if (periodHistory.length && periodHistory[0].change !== null) {
+      eloScores.unshift(periodHistory[0].score - periodHistory[0].change);
+    }
+    const eloSummary = !eloScores.length ? '' : eloScores.length > 1
+      ? 'Peak Elo ' + Math.max(...eloScores) + ' · ' + signed(eloScores[eloScores.length - 1] - eloScores[0]) + ' over ' + gameCount(eloScores.length - 1)
+      : 'Starting Elo ' + eloScores[0] + ' after placements';
     const preference = (group.dashboardPreferences || []).find(entry => playerKey(entry.name) === selectedPlayer);
     const preferredChampion = preference ? preference.champion : '';
     const preferredAccent = preference ? preference.accent || 'auto' : 'auto';
@@ -477,7 +500,7 @@ window.GoA = window.GoA || {};
       '<div class="records-dashboard-rating' + (canCustomize ? ' has-settings' : '') + '" style="--dashboard-accent:' + escape(accent) + '">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + '<span class="records-league-badge records-league-badge--' + league + '" role="img" aria-label="' + leagueName(league) + ' badge"></span><div>' +
       '<p class="records-dashboard-player-name">' + escape(names.get(selectedPlayer)) + '</p>' +
       '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
-      '<p class="records-rating">Rating: <strong>Elo ' + rating.score + '</strong>' + (rating.games < 3 ? ' (Placement ' + rating.games + '/3)' : '') + '</p>' +
+      '<p class="records-rating">Rating: <strong>' + ratingLabel(rating) + '</strong></p>' +
       (recentChanges.length ? '<p class="records-elo-delta"><span class="' + (lastChange < 0 ? 'loss' : 'win') + '">' + signed(lastChange) + '</span> last game' +
         (recentChanges.length > 1 ? ' · <span class="' + (recentChange < 0 ? 'loss' : 'win') + '">' + signed(recentChange) + '</span> over last ' + recentChanges.length + ' games' : '') + '</p>' : '') + '</div>' +
       (featuredChampion ? '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + escape(championName(featuredChampion)) + '</figcaption></figure>' : '') +
@@ -497,7 +520,7 @@ window.GoA = window.GoA || {};
         '<span role="img" class="records-form-result ' + (result.won ? 'win' : 'loss') + '" aria-label="' + (result.won ? 'Win' : 'Loss') + '">' + (result.won ? 'W' : 'L') + '</span>').join('') + '</div>') +
       dashboardSection('Recent games', dashboardRows('dashboardMoreGames', results, ({ game, won }) =>
         '<button type="button" class="records-dashboard-game" data-dashboard-game="' + escape(game.id) + '"><span>' + (won ? 'Win' : 'Loss') + ' · ' + escape(winLabels[game.winType] || game.winType) + '</span><time datetime="' + escape(game.createdAt) + '">' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</time><span>View match →</span></button>')) +
-      dashboardSection('Elo over time', '<p class="records-dashboard-hint">Peak Elo ' + Math.max(...eloScores) + ' · ' + signed(eloScores[eloScores.length - 1] - eloScores[0]) + ' over ' + gameCount(eloScores.length - 1) + '</p>' + eloChart(eloScores), 'records-elo-history'),
+      (eloScores.length ? dashboardSection('Elo over time', '<p class="records-dashboard-hint">' + eloSummary + '</p>' + eloChart(eloScores), 'records-elo-history') : ''),
         champions:
       dashboardSection('Champion pool', '<p class="records-dashboard-hint">Most played: ' + escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' +
         dashboardRows('dashboardMoreChampions', championList, ([id, stats]) => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small></span><b>' + winRate(stats.wins, stats.games) + '</b></div>')) +
@@ -525,8 +548,8 @@ window.GoA = window.GoA || {};
     const nameOrder = first.name.localeCompare(second.name);
     if (sortBy === 'name') return nameOrder;
     if (sortBy === 'elo') {
-      const firstPlaced = first.rating.games >= 3;
-      const secondPlaced = second.rating.games >= 3;
+      const firstPlaced = isPlaced(first.rating);
+      const secondPlaced = isPlaced(second.rating);
       return Number(secondPlaced) - Number(firstPlaced) ||
         (firstPlaced ? second.rating.score - first.rating.score : 0) || nameOrder;
     }
@@ -612,7 +635,7 @@ window.GoA = window.GoA || {};
     playerStandings.sort((first, second) => compareStandings(first, second, element('playerStatsSort').value));
     element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => {
       const league = leagueFor(player.rating);
-      const label = league === 'unranked' ? 'Placement ' + player.rating.games + '/3' : leagueName(league);
+      const label = isPlaced(player.rating) ? leagueName(league) : ratingLabel(player.rating);
       return '<details class="records-stat"><summary><span><strong>' + escape(player.name) + '</strong><small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>';
     }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
     const championStandings = Array.from(champions.entries()).map(([id, stats]) => ({ name: championName(id), id, stats }));
@@ -785,7 +808,7 @@ window.GoA = window.GoA || {};
     const target = group;
     const season = currentSeason();
     const message = action === 'end'
-      ? 'End Season ' + season + ' and start Season ' + (season + 1) + '? Everyone starts at Elo 1000 with 0/3 placements. You can undo this until the first game is recorded in the new season.'
+      ? 'End Season ' + season + ' and start Season ' + (season + 1) + '? Everyone starts unranked with 0/' + placementGames + ' placements. You can undo this until the first game is recorded in the new season.'
       : 'Undo the end of Season ' + (season - 1) + '? Its Elo and placements will be restored.';
     if (!window.confirm(message)) return;
     const buttons = [element('endSeason'), element('undoSeason')];
