@@ -144,7 +144,10 @@ input  { font-family: inherit; outline: none; }
 .records-dashboard-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-dashboard-summary { margin-top: 20px; }
 .records-dashboard-section { margin: 28px 0; }
-.records-dashboard-section h3 { font-size: 16px; }
+.records-dashboard-section summary { min-height: 44px; line-height: 44px; cursor: pointer; list-style-position: inside; }
+.records-dashboard-section summary:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
+.records-dashboard-section h3 { display: inline; font-size: 16px; }
+.records-dashboard-more { min-height: 44px; margin-top: 8px; }
 .records-dashboard-hint { color: var(--muted); font-size: 12px; }
 .records-rating { color: var(--muted); font-size: 12px; }
 .records-dashboard-rating { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 6px; background: rgba(30,25,18,.65); }

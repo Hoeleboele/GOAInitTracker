@@ -411,7 +411,7 @@ test('player dashboard derives group results and opens matches from history', as
   await expect(dashboard.locator('.records-champion-total', { hasText: 'Arien' })).toContainText('75%');
   await expect(dashboard.locator('.records-dashboard-row', { hasText: 'Bob' })).toContainText('3 wins / 6 games (50%)');
   await expect(dashboard).toContainText('Carol — 6 games together');
-  await expect(dashboard.locator('[data-dashboard-game]')).toHaveCount(5);
+  await expect(dashboard.locator('[data-dashboard-game]:visible')).toHaveCount(3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await page.selectOption('#dashboardPlayer', 'bob');
@@ -428,10 +428,12 @@ test('player dashboard derives group results and opens matches from history', as
   await page.fill('#historyPlayerFilter', 'not found');
   await expect(page.locator('#recordsHistory')).toContainText('No matching games');
   await page.click('#dashboardTab');
-  await dashboard.locator('[data-dashboard-game="game-0"]').click();
+  await dashboard.getByRole('button', { name: 'Load more' }).click();
+  await expect(dashboard.locator('[data-dashboard-game]:visible')).toHaveCount(6);
+  await dashboard.locator('[data-dashboard-game="game-5"]').click();
   await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#historyPlayerFilter')).toHaveValue('');
-  await expect(page.locator('.records-match[data-game-id="game-0"]')).toBeFocused();
+  await expect(page.locator('.records-match[data-game-id="game-5"]')).toBeFocused();
 
   await page.selectOption('#historyWinnerFilter', 'blue');
   await page.click('#dashboardTab');
@@ -453,6 +455,56 @@ test('player dashboard derives group results and opens matches from history', as
   games = [];
   await page.click('#refreshRecords');
   await expect(dashboard).toContainText('No player games yet');
+});
+
+test('dashboard sections collapse and list previews expand independently', async ({ page }) => {
+  const games = ['arien', 'bain', 'brogan', 'cutter'].map((champion, index) => ({
+    id: 'game-' + index,
+    createdAt: '2026-06-0' + (4 - index) + 'T12:00:00.000Z',
+    winner: 'blue',
+    winType: 'kills',
+    players: [
+      { name: 'Alice', champion, team: 'blue' },
+      { name: 'Rival ' + (index + 1), champion: 'arien', team: 'orange' },
+    ],
+  }));
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games } }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+
+  const dashboard = page.locator('#recordsDashboardContent');
+  const champions = dashboard.locator('details').filter({ has: page.locator('summary', { hasText: 'Champion pool' }) });
+  const rivals = dashboard.locator('details').filter({ has: page.locator('summary', { hasText: 'Rivalries' }) });
+  const championNames = champions.locator('.records-champion-total:visible strong');
+  const rivalNames = rivals.locator('.records-dashboard-row:visible strong');
+  await expect(championNames).toHaveText(['Arien', 'Bain', 'Brogan']);
+  await expect(rivalNames).toHaveText(['Rival 1', 'Rival 2', 'Rival 3']);
+
+  await champions.getByRole('button', { name: 'Load more' }).click();
+  await expect(championNames).toHaveText(['Arien', 'Bain', 'Brogan', 'Cutter']);
+  await expect(rivalNames).toHaveCount(3);
+  await champions.getByRole('button', { name: 'Show less' }).click();
+  await expect(championNames).toHaveCount(3);
+
+  await rivals.getByRole('button', { name: 'Load more' }).click();
+  await expect(rivalNames).toHaveText(['Rival 1', 'Rival 2', 'Rival 3', 'Rival 4']);
+  const header = rivals.locator('summary');
+  await header.press('Enter');
+  await expect(rivalNames).toHaveCount(0);
+  await expect(rivals.getByRole('button', { name: 'Show less' })).toBeHidden();
+  await expect(championNames).toHaveCount(3);
+  await header.press('Enter');
+  await expect(rivalNames).toHaveCount(4);
+  await rivals.getByRole('button', { name: 'Show less' }).click();
+  await expect(rivalNames).toHaveCount(3);
+
+  await page.selectOption('#dashboardPlayer', 'rival1');
+  await expect(dashboard.locator('[data-dashboard-game]:visible')).toHaveCount(1);
+  await expect(dashboard.getByRole('button', { name: 'Load more' })).toHaveCount(0);
 });
 
 test('dashboard champion preferences persist and only the named player can edit them', async ({ browser }) => {
