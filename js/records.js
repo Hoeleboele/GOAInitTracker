@@ -459,6 +459,12 @@ window.GoA = window.GoA || {};
     const streakLength = streak < 0 ? results.length : streak;
     const championList = Array.from(champions.entries()).sort((first, second) =>
       second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0])));
+    const roleCounts = new Map();
+    champions.forEach((stats, id) => {
+      (GoA.charData(id)?.roles || []).forEach(role => roleCounts.set(role, (roleCounts.get(role) || 0) + stats.games));
+    });
+    const topRoles = Array.from(roleCounts.entries()).sort((first, second) =>
+      second[1] - first[1] || first[0].localeCompare(second[0])).slice(0, 3);
     const byFrequency = (first, second) => second.games - first.games || first.name.localeCompare(second.name);
     const rivals = Array.from(opponents.values()).sort(byFrequency);
     const teammateList = Array.from(teammates.values()).sort((first, second) => {
@@ -531,6 +537,10 @@ window.GoA = window.GoA || {};
       '<div class="records-summary-card"><span>Wins</span><strong>' + wins + '</strong></div>' +
       '<div class="records-summary-card"><span>Win rate</span><strong>' + winRate(wins, games.length) + '</strong></div>' +
       '<div class="records-summary-card"><span>Current streak</span><strong>' + streakLength + ' ' + (results[0].won ? (streakLength === 1 ? 'win' : 'wins') : (streakLength === 1 ? 'loss' : 'losses')) + '</strong></div></div>' +
+      '<section class="records-dashboard-roles" aria-labelledby="dashboardRolesTitle"><h3 id="dashboardRolesTitle">Most played roles</h3>' +
+      '<p class="records-dashboard-hint">Each game counts for all roles of the champion played.</p>' +
+      (topRoles.length ? '<ul>' + topRoles.map(([role, count]) => '<li><img src="RoleIcons/' + escape(role) + '.png" alt="' + escape(role) +
+        '"><span>' + gameCount(count) + '</span></li>').join('') + '</ul>' : '<p>No roles available for these champions.</p>') + '</section>' +
       dashboardTabs({
         overview:
       dashboardSection('Recent form', '<p class="records-dashboard-hint">Last ' + Math.min(5, games.length) + ' games, newest first</p><div class="records-form">' + results.slice(0, 5).map(result =>

@@ -154,6 +154,12 @@ input  { font-family: inherit; outline: none; }
 .records--shared #recordsJoinRequests, .records--shared .records-tools, .records--shared .records-tabs,
 .records--shared #dashboardPlayerField, .records--shared #copyDashboardLink { display: none !important; }
 .records-dashboard-summary { margin-top: 20px; }
+.records-dashboard-roles { margin: 24px 0; }
+.records-dashboard-roles h3 { font-size: 16px; }
+.records-dashboard-roles ul { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.records-dashboard-roles li { width: 96px; text-align: center; }
+.records-dashboard-roles img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.records-dashboard-roles li span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
 .records-dashboard-section { margin: 28px 0; }
 .records-dashboard-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 4px; }
 .records-dashboard-tabs button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line-warm); border-radius: 999px; background: none; color: var(--muted); font-size: 13px; font-weight: 700; }

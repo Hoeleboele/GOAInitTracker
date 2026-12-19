@@ -753,6 +753,62 @@ test('dashboard ranks teammates by shared games, wins and losses within the sele
   await expect(teammates).toContainText('No teammates yet.');
 });
 
+test('dashboard ranks roles from the selected player and filtered champion games', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const date = daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString();
+  const games = Array.from({ length: 12 }, (_, index) => ({
+    id: 'current-' + index, season: 2, createdAt: date(index < 2 ? index : 40 + index), winner: 'blue', winType: 'kills',
+    players: [
+      { name: index === 0 ? 'AL ICE' : 'Alice', champion: index < 2 ? 'emmit' : 'arien', team: 'blue' },
+      { name: 'Bob', champion: 'trinkets', team: 'orange' },
+    ],
+  }));
+  games.push({
+    id: 'previous', season: 1, createdAt: date(100), winner: 'blue', winType: 'kills',
+    players: [{ name: 'Alice', champion: 'sabina', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+  }, {
+    id: 'unknown', season: 2, createdAt: date(1), winner: 'blue', winType: 'kills',
+    players: [{ name: 'Carol', champion: 'unknown', team: 'blue' }, { name: 'Bob', champion: 'trinkets', team: 'orange' }],
+  });
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 2, games } }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+
+  const roles = page.locator('.records-dashboard-roles');
+  const icons = roles.locator('img');
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Disabler', 'Durable', 'Tactician']);
+  await expect(roles.locator('li span')).toHaveText(['12 games', '12 games', '12 games']);
+  await expect(icons.first()).toHaveAttribute('src', 'RoleIcons/Disabler.png');
+  await expect.poll(() => icons.first().evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+
+  await page.selectOption('#dashboardRange', 'recent');
+  await expect(roles.locator('li span')).toHaveText(['10 games', '10 games', '10 games']);
+  await page.selectOption('#dashboardRange', 'month');
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Disabler', 'Durable', 'Melee']);
+  await expect(roles.locator('li span')).toHaveText(['2 games', '2 games', '2 games']);
+  await page.selectOption('#dashboardRange', 'all');
+  await page.selectOption('#dashboardSeason', '1');
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Pusher', 'Tactician']);
+  await expect(roles.locator('li span')).toHaveText(['1 game', '1 game']);
+  await page.selectOption('#dashboardSeason', '2');
+  await page.selectOption('#dashboardPlayer', 'bob');
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Damager', 'Pusher', 'Sniper']);
+  await expect(roles.locator('li span')).toHaveText(['13 games', '13 games', '13 games']);
+  await page.selectOption('#dashboardPlayer', 'carol');
+  await expect(roles).toContainText('No roles available for these champions.');
+  await expect(icons).toHaveCount(0);
+  games[0].players[0].champion = 'sabina';
+  await page.click('#refreshRecords');
+  await page.selectOption('#dashboardPlayer', 'alice');
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Tactician', 'Disabler', 'Durable']);
+  await expect(roles.locator('li span')).toHaveText(['12 games', '11 games', '11 games']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('dashboard sections collapse and list previews expand independently within a season', async ({ page }) => {
   const games = ['arien', 'bain', 'brogan', 'cutter', 'arien'].map((champion, index) => ({
     id: 'game-' + index,
