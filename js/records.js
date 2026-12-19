@@ -480,6 +480,33 @@ window.GoA = window.GoA || {};
       '<button type="button" class="btn btn-sm btn-ghost records-dashboard-more" aria-controls="' + id + '" aria-expanded="false">Load more</button>';
   }
 
+  const masteryWin = 25;
+  const masteryLoss = 5;
+  const masteryCap = 999;
+  const masteryLevels = [[625, 'V'], [375, 'IV'], [250, 'III'], [125, 'II'], [1, 'I']];
+
+  function championMastery(games, player) {
+    const points = new Map();
+    games.slice().sort(compareGameOrder).forEach(game => {
+      const entry = game.players.find(entry => playerKey(entry.name) === player);
+      if (!entry) return;
+      const change = entry.team === game.winner ? masteryWin : -masteryLoss;
+      const total = (points.get(entry.champion) || 0) + change;
+      points.set(entry.champion, Math.max(0, Math.min(masteryCap, total)));
+    });
+    return points;
+  }
+
+  function masteryRow(id, points, stats) {
+    const level = masteryLevels.find(([minimum]) => points >= minimum)?.[1];
+    return '<div class="records-stat records-champion-total records-mastery-row"><img src="' + escape(GoA.charIconPath(id)) +
+      '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + (level ? 'Level ' + level : 'No mastery badge') + '</small>' +
+      (stats ? '<small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small>' : '') + '</span>' +
+      '<span class="records-mastery-display"><span class="records-mastery-badge records-mastery-badge--' + (level || 'unplayed') +
+      '" aria-hidden="true"></span><small class="records-mastery-points">' + points + ' points</small></span>' +
+      (stats ? '<b>' + winRate(stats.wins, stats.games) + '</b>' : '') + '</div>';
+  }
+
   function dashboardTabs(panels) {
     return '<div class="records-dashboard-tabs" role="tablist" aria-label="Dashboard sections">' +
       dashboardViews.map(([view, label]) => '<button type="button" role="tab" id="dashboardView-' + view + '" data-dashboard-view="' + view +
@@ -578,6 +605,15 @@ window.GoA = window.GoA || {};
     const streakLength = streak < 0 ? results.length : streak;
     const championList = Array.from(champions.entries()).sort((first, second) =>
       second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0])));
+    const mastery = championMastery(group.games, selectedPlayer);
+    const pointsFor = id => mastery.get(id) || 0;
+    const masteryOrder = GoA.CHARACTERS.map(({ id }) => id).sort((first, second) =>
+      pointsFor(second) - pointsFor(first) || championName(first).localeCompare(championName(second)));
+    const topMastery = masteryOrder[0];
+    const pool = championList.map(([id]) => id).concat(masteryOrder.filter(id => !champions.has(id)));
+    const emptyPeriod = !allGames.length
+      ? '<div class="records-empty"><h3>No games for this player in Season ' + season + '</h3></div>'
+      : '<div class="records-empty"><h3>No games in this period</h3><p>Choose a longer time range to see more stats.</p></div>';
     const roleCounts = new Map();
     champions.forEach((stats, id) => {
       (GoA.charData(id)?.roles || []).forEach(role => roleCounts.set(role, (roleCounts.get(role) || 0) + stats.games));
@@ -650,8 +686,7 @@ window.GoA = window.GoA || {};
       (canCustomize ? '<button type="button" id="dashboardSettingsButton" class="records-settings-button" aria-label="Dashboard settings" aria-haspopup="dialog" aria-controls="dashboardSettings">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>' : '') + '</div>' +
       (lineupItems ? '<ul class="records-dashboard-lineup" aria-label="Champion lineup">' + lineupItems + '</ul>' : '') +
-      (!allGames.length ? '<div class="records-empty"><h3>No games for this player in Season ' + season + '</h3></div>' :
-      !games.length ? '<div class="records-empty"><h3>No games in this period</h3><p>Choose a longer time range to see more stats.</p></div>' :
+      (games.length ?
       '<div class="records-summary records-dashboard-summary">' +
       '<div class="records-summary-card"><span>Games played</span><strong>' + games.length + '</strong></div>' +
       '<div class="records-summary-card"><span>Wins</span><strong>' + wins + '</strong></div>' +
@@ -660,23 +695,28 @@ window.GoA = window.GoA || {};
       '<section class="records-dashboard-roles" aria-labelledby="dashboardRolesTitle"><h3 id="dashboardRolesTitle">Most played roles</h3>' +
       '<p class="records-dashboard-hint">Each game counts for all roles of the champion played.</p>' +
       (topRoles.length ? '<ul>' + topRoles.map(([role, count]) => '<li><img src="RoleIcons/' + escape(role) + '.png" alt="' + escape(role) +
-        '"><span>' + gameCount(count) + '</span></li>').join('') + '</ul>' : '<p>No roles available for these champions.</p>') + '</section>' +
+        '"><span>' + gameCount(count) + '</span></li>').join('') + '</ul>' : '<p>No roles available for these champions.</p>') + '</section>' : '') +
       dashboardTabs({
         overview:
-      dashboardSection('Recent form', '<p class="records-dashboard-hint">Last ' + Math.min(5, games.length) + ' games, newest first</p><div class="records-form">' + results.slice(0, 5).map(result =>
+      dashboardSection('Highest champion mastery', pointsFor(topMastery)
+        ? masteryRow(topMastery, pointsFor(topMastery))
+        : '<p>No champion mastery points yet.</p>') +
+      (games.length ? dashboardSection('Recent form', '<p class="records-dashboard-hint">Last ' + Math.min(5, games.length) + ' games, newest first</p><div class="records-form">' + results.slice(0, 5).map(result =>
         '<span role="img" class="records-form-result ' + (result.won ? 'win' : 'loss') + '" aria-label="' + (result.won ? 'Win' : 'Loss') + '">' + (result.won ? 'W' : 'L') + '</span>').join('') + '</div>') +
       dashboardSection('Recent games', dashboardRows('dashboardMoreGames', results, ({ game, won }) => {
         const label = '<span>' + (won ? 'Win' : 'Loss') + ' · ' + escape(winLabels[game.winType] || game.winType) + '</span><time datetime="' + escape(game.createdAt) + '">' + escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</time>';
         return group.shared ? '<div class="records-dashboard-game">' + label + '</div>'
           : '<button type="button" class="records-dashboard-game" data-dashboard-game="' + escape(game.id) + '">' + label + '<span>View match →</span></button>';
       })) +
-      (eloScores.length ? dashboardSection('Elo over time', '<p class="records-dashboard-hint">' + eloSummary + '</p>' + eloChart(eloScores), 'records-elo-history') : ''),
+      (eloScores.length ? dashboardSection('Elo over time', '<p class="records-dashboard-hint">' + eloSummary + '</p>' + eloChart(eloScores), 'records-elo-history') : '') : emptyPeriod),
         champions:
-      dashboardSection('Champion pool', '<p class="records-dashboard-hint">Most played: ' + escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' +
-        dashboardRows('dashboardMoreChampions', championList, ([id, stats]) => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small></span><b>' + winRate(stats.wins, stats.games) + '</b></div>')) +
-      dashboardSection('Champion matchup heatmap', matchupHeatmap(matchups)),
+      dashboardSection('Champion pool', (games.length ? '<p class="records-dashboard-hint">Most played: ' +
+        escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' : '') +
+        '<p class="records-dashboard-hint">Mastery counts all recorded seasons. Wins add ' + masteryWin + ' points; losses deduct ' + masteryLoss + '.</p>' +
+        dashboardRows('dashboardMoreChampions', pool, id => masteryRow(id, pointsFor(id), champions.get(id)))) +
+      (games.length ? dashboardSection('Champion matchup heatmap', matchupHeatmap(matchups)) : emptyPeriod),
         players:
-      dashboardSection('Teammates', teammateList.length ?
+      games.length ? dashboardSection('Teammates', teammateList.length ?
         '<div class="records-dashboard-controls"><label>Sort teammates<select id="dashboardTeammateSort">' +
         [['games', 'Most games'], ['wins', 'Most wins'], ['losses', 'Most losses']].map(([value, label]) =>
           '<option value="' + value + '"' + (dashboardTeammateSort === value ? ' selected' : '') + '>' + label + '</option>').join('') +
@@ -687,11 +727,11 @@ window.GoA = window.GoA || {};
       dashboardSection('Rivalries', '<p class="records-dashboard-hint">Most frequent opponents</p>' +
         (rivals.length ? dashboardRows('dashboardMoreRivals', rivals, rival => '<div class="records-dashboard-row"><strong>' + escape(rival.name) + '</strong><span>' + winCount(rival.wins) + ' / ' + gameCount(rival.games) + ' (' + winRate(rival.wins, rival.games) + ')</span></div>') : '<p>No opponents yet.</p>')) +
       dashboardSection('Team size', '<p class="records-dashboard-hint">Win rate by lineup, your team first</p>' +
-        sizeList.map(size => '<div class="records-dashboard-row records-team-size"><strong>' + size.name + '</strong><span>' + winCount(size.wins) + ' / ' + gameCount(size.games) + ' (' + winRate(size.wins, size.games) + ')</span></div>').join('')),
+        sizeList.map(size => '<div class="records-dashboard-row records-team-size"><strong>' + size.name + '</strong><span>' + winCount(size.wins) + ' / ' + gameCount(size.games) + ' (' + winRate(size.wins, size.games) + ')</span></div>').join('')) : emptyPeriod,
         trends:
-      dashboardSection('Winning and losing streaks', streakChart(results)) +
-      dashboardSection('Weekday activity heatmap', weekdayHeatmap(games)),
-      }));
+      games.length ? dashboardSection('Winning and losing streaks', streakChart(results)) +
+      dashboardSection('Weekday activity heatmap', weekdayHeatmap(games)) : emptyPeriod,
+      });
   }
 
   function compareStandings(first, second, sortBy) {

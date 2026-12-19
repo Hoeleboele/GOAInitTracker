@@ -329,6 +329,17 @@ input  { font-family: inherit; outline: none; }
 .records-champion-total { display: flex; align-items: center; gap: 12px; padding: 16px 4px; }
 .records-champion-total img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
 .records-champion-total b { margin-left: auto; }
+.records-mastery-row > img { flex: 0 0 36px; }
+.records-mastery-row > span:first-of-type { overflow-wrap: anywhere; }
+.records-mastery-row > b { margin-left: 0; }
+.records-mastery-display { display: grid; justify-items: center; gap: 2px; margin-left: auto; white-space: nowrap; }
+.records-mastery-badge { width: 48px; height: 48px; border-radius: 4px; background: url('championMastery.png') no-repeat; }
+.records-mastery-badge--unplayed { background: url('NoMastery.png') center / 115% no-repeat; }
+.records-mastery-badge--I { background-size: 700% 393.75%; background-position: 3.646% 51.418%; }
+.records-mastery-badge--II { background-size: 574.359% 323.077%; background-position: 23.514% 51.149%; }
+.records-mastery-badge--III { background-size: 516.923% 290.769%; background-position: 46.771% 50%; }
+.records-mastery-badge--IV { background-size: 465.052% 261.592%; background-position: 71.659% 48.822%; }
+.records-mastery-badge--V { width: 41.4px; background-size: 486.957% 236.25%; background-position: 97.753% 46.330%; }
 .records-champion-stats { padding: 0 4px 12px; }
 .records-champion-stats > div { padding: 8px 0; }
 .records-champion-stats b { margin-left: auto; font-size: 14px; }
