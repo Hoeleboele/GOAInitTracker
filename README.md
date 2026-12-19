@@ -39,6 +39,15 @@ Under the rating, the dashboard shows the Elo change from the last ranked game a
 
 Open **Champions → Champion pool** to see each champion's current mastery points beneath their badge. **Overview** shows the champion with the most mastery points, breaking ties by champion name. Mastery carries over between seasons and counts all recorded games in the group, regardless of the **Season** and **Time range** filters. Each win adds 25 points and each loss adds 1 point, up to 999. The no-mastery icon appears only at 0 points. Levels I–V require 1, 125, 250, 375, and 625 points. Level V takes 25 wins if you have no losses.
 
+The **Challenges** tab shows 38 unlockable badges, with unlocked badges listed first, newest first, along with their unlock dates. Locked badges show progress. Challenges count every recorded game in the group across all seasons, regardless of the **Season** and **Time range** filters:
+
+- **Mastery and champion pool:** Dedicated (Level V), Jack of all trades I–III (mastery with 10, 20, or every champion), Max mastery (999 points), Collector (Level III with 5 champions), Comfort pick (5 wins in a row on the same champion; a loss or a win on another champion resets the streak).
+- **Roles:** a role main badge for 5 wins with champions of each role, Flexible (a win with every role), Support main (5 games as a Healer).
+- **Win types:** Executioner (5 Kills wins), Siege master (5 Push wins), Clutch (3 End game push wins), Triple threat (a win of each type).
+- **Streaks and consistency:** On fire I–III (2, 3, or 5 wins in a row), Comeback kid (a win after 2+ losses in a row), Marathon (2 games on one day), Perfect day (winning every game on a day with 2+ games), Regular (games in 4 different weeks of one month).
+- **Elo and seasons:** Placement pro (winning all 3 placement games), Climber Gold, Diamond, or Master (Elo 1100, 1300, or 1400 in a season).
+- **Players:** Best friends (5 wins with one teammate), Nemesis (5 wins against one opponent), Giant slayer (beating a team whose average Elo, counting placed players only, is at least 100 above your team's), Social butterfly (5 different teammates).
+
 **Most played roles** shows up to three roles using the selected player's games in the chosen season and time range. Every game counts once for each of the champion's roles, including additional roles. Tactician contributes half as much to the ranking, regardless of its position in the champion's role list; other roles have full weight. Displayed counts are actual games, not weighted scores. Tied scores are ordered alphabetically.
 
 The **Winning and losing streaks** chart shows consecutive results from oldest to newest, starting fresh at the first game in the selected range. The **Weekday activity heatmap** counts games by the recorded match date, Monday through Sunday. The **Champion matchup heatmap** shows wins and losses against each opposing champion, regardless of which champion you played; teammates are not counted. Stronger heatmap colors mean higher counts.

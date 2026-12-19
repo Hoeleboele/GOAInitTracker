@@ -340,6 +340,16 @@ input  { font-family: inherit; outline: none; }
 .records-mastery-badge--III { background-size: 516.923% 290.769%; background-position: 46.771% 50%; }
 .records-mastery-badge--IV { background-size: 465.052% 261.592%; background-position: 71.659% 48.822%; }
 .records-mastery-badge--V { width: 41.4px; background-size: 486.957% 236.25%; background-position: 97.753% 46.330%; }
+.records-challenges { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 12px 0 16px; padding: 0; list-style: none; }
+.records-challenge { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line-warm); border-radius: 8px; }
+.records-challenge.is-unlocked { border-color: var(--crystal); }
+.records-challenge:not(.is-unlocked) .records-challenge-badge { opacity: 0.75; }
+.records-challenge-badge { display: grid; flex: 0 0 64px; place-items: center; width: 64px; height: 64px; }
+.records-challenge-badge i { display: block; background-repeat: no-repeat; }
+.records-challenge > span:last-child { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.records-challenge small { color: var(--muted); }
+.records-challenge.is-unlocked .records-challenge-status { color: var(--crystal-lt); font-weight: 700; }
+.records-challenge progress { width: 100%; height: 6px; accent-color: var(--crystal); }
 .records-champion-stats { padding: 0 4px 12px; }
 .records-champion-stats > div { padding: 8px 0; }
 .records-champion-stats b { margin-left: auto; font-size: 14px; }

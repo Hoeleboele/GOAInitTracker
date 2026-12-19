@@ -923,6 +923,66 @@ test('dashboard ranks roles from the selected player and filtered champion games
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('dashboard challenges unlock from all recorded games and ignore dashboard filters', async ({ page }) => {
+  const at = (day, hour = 12) => {
+    const date = new Date(Date.now() - (300 - day) * 86400000);
+    date.setUTCHours(hour, 0, 0, 0);
+    return date.toISOString();
+  };
+  const game = (id, season, day, winner, blue, orange, hour) => ({
+    id, season, createdAt: at(day, hour), winner, winType: 'kills',
+    players: [...blue.map(([name, champion]) => ({ name, champion, team: 'blue' })), ...orange.map(([name, champion]) => ({ name, champion, team: 'orange' }))],
+  });
+  const games = [
+    ...[1, 2, 3].map(day => game('bob-' + day, 1, day, 'blue', [['Bob', 'brynn']], [['Dave', 'cutter']])),
+    ...[4, 5, 6].map(day => game('loss-' + day, 1, day, 'orange', [['Alice', 'bain']], [['Dave', 'cutter']])),
+    game('giant', 1, 7, 'blue', [['Alice', 'bain']], [['Bob', 'brynn']]),
+    ...[[20, 10], [20, 14], [21], [22], [23]].map(([day, hour], index) =>
+      game('streak-' + index, 2, day, 'blue', [['Alice', 'arien']], [['Carl', 'brogan']], hour)),
+    ...Array.from({ length: 10 }, (_, index) =>
+      game('erin-' + index, 2, 40 + index, 'blue', [['Erin', index % 2 ? 'bain' : 'arien']], [['Carl', 'brogan']])),
+    ...['arien', 'arien', 'bain', 'arien', 'arien'].map((champion, index) =>
+      game('erin-mixed-' + index, 2, 50 + index, 'blue', [['Erin', champion]], [['Carl', 'brogan']])),
+  ];
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 2, games } }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+
+  const dashboard = page.locator('#recordsDashboardContent');
+  await dashboard.getByRole('tab', { name: 'Challenges' }).click();
+  const panel = dashboard.getByRole('tabpanel', { name: 'Challenges' });
+  const card = id => panel.locator('[data-challenge="' + id + '"]');
+  for (const id of ['giant-slayer', 'comeback-kid', 'placement-pro', 'climber-gold', 'on-fire-3', 'comfort-pick', 'executioner', 'nemesis', 'marathon', 'perfect-day']) {
+    await expect(card(id)).toHaveClass(/is-unlocked/);
+    await expect(card(id).locator('.records-challenge-status')).toContainText('Unlocked');
+  }
+  await expect(card('giant-slayer').getByRole('img')).toHaveAttribute('aria-label', 'Giant slayer badge');
+  await expect(panel.locator('.records-challenge').first()).toHaveAttribute('data-challenge', 'comfort-pick');
+  await expect(card('climber-diamond')).not.toHaveClass(/is-unlocked/);
+  await expect(card('climber-diamond').locator('.records-challenge-status')).toHaveText(/^Peak Elo 11\d\d \/ 1300$/);
+  await expect(card('climber-diamond').getByRole('img')).toHaveAttribute('aria-label', 'Climber: Diamond badge (locked)');
+  await expect(card('siege-master').locator('.records-challenge-status')).toHaveText('0 / 5');
+  await expect(card('on-fire-1')).toHaveClass(/is-unlocked/);
+  await expect(card('dedicated').locator('.records-challenge-status')).toHaveText('125 / 625 points');
+  const summary = await panel.locator('.records-dashboard-hint').textContent();
+  expect(summary).toMatch(/ of 38 unlocked/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.selectOption('#dashboardSeason', '1');
+  await page.selectOption('#dashboardRange', 'month');
+  await expect(panel.locator('.records-dashboard-hint')).toHaveText(summary);
+  await expect(card('placement-pro')).toHaveClass(/is-unlocked/);
+
+  await page.selectOption('#dashboardPlayer', 'erin');
+  await expect(card('comfort-pick')).not.toHaveClass(/is-unlocked/);
+  await expect(card('comfort-pick').locator('.records-challenge-status')).toHaveText('2 / 5');
+  await expect(card('on-fire-3')).toHaveClass(/is-unlocked/);
+});
+
 test('dashboard sections collapse and list previews expand independently within a season', async ({ page }) => {
   const games = ['arien', 'bain', 'brogan', 'cutter', 'arien'].map((champion, index) => ({
     id: 'game-' + index,
@@ -946,7 +1006,7 @@ test('dashboard sections collapse and list previews expand independently within 
   const dashboard = page.locator('#recordsDashboardContent');
   const views = dashboard.getByRole('tab');
   const sectionTitles = dashboard.locator('.records-dashboard-panel .records-dashboard-section:visible > summary h3');
-  await expect(views).toHaveText(['Overview', 'Champions', 'Players', 'Trends']);
+  await expect(views).toHaveText(['Overview', 'Champions', 'Players', 'Trends', 'Challenges']);
   await expect(views.first()).toHaveAttribute('aria-selected', 'true');
   await expect(dashboard.locator('.records-summary-card')).toHaveCount(4);
   await expect(sectionTitles).toHaveText(['Highest champion mastery', 'Recent form', 'Recent games']);
@@ -955,6 +1015,8 @@ test('dashboard sections collapse and list previews expand independently within 
   await expect(views.nth(1)).toBeFocused();
   await expect(sectionTitles).toHaveText(['Champion pool', 'Champion matchup heatmap']);
   await page.keyboard.press('End');
+  await expect(sectionTitles).toHaveText(['Challenges']);
+  await page.keyboard.press('ArrowLeft');
   await expect(sectionTitles).toHaveText(['Winning and losing streaks', 'Weekday activity heatmap']);
   await dashboard.getByRole('tab', { name: 'Players' }).click();
   await expect(dashboard.getByRole('tab', { name: 'Players' })).toHaveAttribute('aria-selected', 'true');
