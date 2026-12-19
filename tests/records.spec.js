@@ -942,7 +942,7 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
     ...Array.from({ length: 10 }, (_, index) =>
       game('erin-' + index, 2, 40 + index, 'blue', [['Erin', index % 2 ? 'bain' : 'arien']], [['Carl', 'brogan']])),
     ...['arien', 'arien', 'bain', 'arien', 'arien'].map((champion, index) =>
-      game('erin-mixed-' + index, 2, 50 + index, 'blue', [['Erin', champion]], [['Carl', 'brogan']])),
+      game('erin-mixed-' + index, 2, 50 + index, index === 1 ? 'orange' : 'blue', [['Erin', champion]], [['Carl', 'brogan']])),
   ];
   await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 2, games } }));
   await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
@@ -968,7 +968,12 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
   await expect(card('siege-master').locator('.records-challenge-status')).toHaveText('0 / 5');
   await expect(card('on-fire-1')).toHaveClass(/is-unlocked/);
   await expect(card('dedicated').locator('.records-challenge-status')).toHaveText('125 / 625 points');
-  await expect(panel.locator('.records-challenge progress')).toHaveCount(38);
+  await expect(panel.getByRole('heading', { level: 4 })).toHaveText([
+    'Champion mastery', 'Roles', 'Role mastery', 'Win types', 'Streaks and consistency', 'Elo and seasons', 'Teammates and rivals',
+  ]);
+  const roleMastery = panel.getByRole('heading', { name: 'Role mastery', exact: true }).locator('+ ul');
+  await expect(roleMastery.locator('progress')).toHaveCount(10);
+  await expect(panel.locator('.records-challenge progress')).toHaveCount(48);
   const bar = id => card(id).locator('progress').evaluate(element => [element.value, element.max]);
   expect(await bar('dedicated')).toEqual([125, 625]);
   expect(await bar('giant-slayer')).toEqual([1, 1]);
@@ -978,18 +983,32 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
   expect(elo).toBeGreaterThan(300);
   expect(elo).toBeLessThan(400);
   const summary = await panel.locator('.records-dashboard-hint').textContent();
-  expect(summary).toMatch(/ of 38 unlocked/);
+  expect(summary).toMatch(/ of 48 unlocked/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await page.selectOption('#dashboardSeason', '1');
   await page.selectOption('#dashboardRange', 'month');
   await expect(panel.locator('.records-dashboard-hint')).toHaveText(summary);
   await expect(card('placement-pro')).toHaveClass(/is-unlocked/);
+  await expect(card('mastery-tactician').locator('.records-challenge-status')).toHaveText('6 / 12 wins');
+  expect(await bar('mastery-durable')).toEqual([6, 12]);
+  expect(await bar('mastery-melee')).toEqual([0, 12]);
+  expect(await bar('support-main')).toEqual([4, 5]);
 
   await page.selectOption('#dashboardPlayer', 'erin');
   await expect(card('comfort-pick')).not.toHaveClass(/is-unlocked/);
   await expect(card('comfort-pick').locator('.records-challenge-status')).toHaveText('2 / 5');
   await expect(card('on-fire-3')).toHaveClass(/is-unlocked/);
+  await expect(card('mastery-tactician').locator('time')).toHaveAttribute('datetime', at(52));
+  expect(await bar('mastery-tactician')).toEqual([12, 12]);
+  const masteryArt = card('mastery-tactician').getByRole('img', { name: 'Tactician mastery badge' }).locator('i');
+  const artPath = await masteryArt.evaluate(async badge => {
+    const image = new Image();
+    image.src = getComputedStyle(badge).backgroundImage.slice(5, -2);
+    await image.decode();
+    return new URL(image.src).pathname;
+  });
+  expect(artPath).toMatch(/\/Images\/masteryAchievements\/AchievmentMastery\.png$/);
 });
 
 test('dashboard sections collapse and list previews expand independently within a season', async ({ page }) => {

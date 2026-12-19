@@ -511,37 +511,52 @@ window.GoA = window.GoA || {};
   const challengeRoles = ['Tactician', 'Disabler', 'Durable', 'Pusher', 'Sniper', 'Healer', 'Farming', 'Damager', 'Melee', 'Tokens'];
   const challengeWinTypes = { kills: 'executioner', push: 'siege-master', 'end-game-push': 'clutch' };
   const challengeClimbs = [['gold', 1100], ['diamond', 1300], ['master', 1400]];
-  const challengeList = () => [
-    ['dedicated', 'Dedicated', 'Reach Level V mastery with a champion.', masteryLevels[0][0], 'points'],
-    ['jack-1', 'Jack of all trades I', 'Earn mastery with 10 champions.', 10],
-    ['jack-2', 'Jack of all trades II', 'Earn mastery with 20 champions.', 20],
-    ['jack-3', 'Jack of all trades III', 'Earn mastery with every champion.', GoA.CHARACTERS.length],
-    ['max-mastery', 'Max mastery', 'Reach ' + masteryCap + ' mastery points with a champion.', masteryCap, 'points'],
-    ['collector', 'Collector', 'Reach Level III mastery with 5 champions.', 5],
-    ['comfort-pick', 'Comfort pick', 'Win 5 games in a row with the same champion.', 5],
-    ...challengeRoles.map(role => ['role-' + role.toLowerCase(), role + ' main', 'Win 5 games with ' + role + ' champions.', 5]),
-    ['flexible', 'Flexible', 'Win with a champion from every role.', challengeRoles.length],
-    ['support-main', 'Support main', 'Play 5 games as a Healer.', 5],
-    ['executioner', 'Executioner', 'Win 5 games by Kills.', 5],
-    ['siege-master', 'Siege master', 'Win 5 games by Push.', 5],
-    ['clutch', 'Clutch', 'Win 3 games by End game push.', 3],
-    ['triple-threat', 'Triple threat', 'Win at least once by each win type.', Object.keys(challengeWinTypes).length],
-    ['on-fire-1', 'On fire I', 'Win 2 games in a row.', 2],
-    ['on-fire-2', 'On fire II', 'Win 3 games in a row.', 3],
-    ['on-fire-3', 'On fire III', 'Win 5 games in a row.', 5],
-    ['comeback-kid', 'Comeback kid', 'Win right after losing 2 or more games in a row.', 1],
-    ['marathon', 'Marathon', 'Play 2 games on the same day.', 2],
-    ['perfect-day', 'Perfect day', 'Win every game on a day with at least 2 games.', 1],
-    ['regular', 'Regular', 'Play during 4 different weeks of the same month.', 4],
-    ['placement-pro', 'Placement pro', 'Win all ' + placementGames + ' placement games in a season.', 1],
-    ...challengeClimbs.map(([league, score]) => ['climber-' + league, 'Climber: ' + leagueName(league), 'Reach ' + leagueName(league) + ' (Elo ' + score + ') in a season.', score, 'Elo']),
-    ['best-friends', 'Best friends', 'Win 5 games with the same teammate.', 5],
-    ['nemesis', 'Nemesis', 'Beat the same opponent 5 times.', 5],
-    ['giant-slayer', 'Giant slayer', 'Beat a team whose average Elo is at least 100 above your team\'s.', 1],
-    ['social-butterfly', 'Social butterfly', 'Play with 5 different teammates.', 5],
+  const roleMasteryWins = 12;
+  const challengeGroups = () => [
+    ['Champion mastery', [
+      ['dedicated', 'Dedicated', 'Reach Level V mastery with a champion.', masteryLevels[0][0], 'points'],
+      ['jack-1', 'Jack of all trades I', 'Earn mastery with 10 champions.', 10],
+      ['jack-2', 'Jack of all trades II', 'Earn mastery with 20 champions.', 20],
+      ['jack-3', 'Jack of all trades III', 'Earn mastery with every champion.', GoA.CHARACTERS.length],
+      ['max-mastery', 'Max mastery', 'Reach ' + masteryCap + ' mastery points with a champion.', masteryCap, 'points'],
+      ['collector', 'Collector', 'Reach Level III mastery with 5 champions.', 5],
+      ['comfort-pick', 'Comfort pick', 'Win 5 games in a row with the same champion.', 5],
+    ]],
+    ['Roles', [
+      ...challengeRoles.map(role => ['role-' + role.toLowerCase(), role + ' main', 'Win 5 games with ' + role + ' champions.', 5]),
+      ['flexible', 'Flexible', 'Win with a champion from every role.', challengeRoles.length],
+      ['support-main', 'Support main', 'Play 5 games as a Healer.', 5],
+    ]],
+    ['Role mastery', challengeRoles.map(role => ['mastery-' + role.toLowerCase(), role + ' mastery',
+      'Win ' + roleMasteryWins + ' games with ' + role + ' champions.', roleMasteryWins, 'wins'])],
+    ['Win types', [
+      ['executioner', 'Executioner', 'Win 5 games by Kills.', 5],
+      ['siege-master', 'Siege master', 'Win 5 games by Push.', 5],
+      ['clutch', 'Clutch', 'Win 3 games by End game push.', 3],
+      ['triple-threat', 'Triple threat', 'Win at least once by each win type.', Object.keys(challengeWinTypes).length],
+    ]],
+    ['Streaks and consistency', [
+      ['on-fire-1', 'On fire I', 'Win 2 games in a row.', 2],
+      ['on-fire-2', 'On fire II', 'Win 3 games in a row.', 3],
+      ['on-fire-3', 'On fire III', 'Win 5 games in a row.', 5],
+      ['comeback-kid', 'Comeback kid', 'Win right after losing 2 or more games in a row.', 1],
+      ['marathon', 'Marathon', 'Play 2 games on the same day.', 2],
+      ['perfect-day', 'Perfect day', 'Win every game on a day with at least 2 games.', 1],
+      ['regular', 'Regular', 'Play during 4 different weeks of the same month.', 4],
+    ]],
+    ['Elo and seasons', [
+      ['placement-pro', 'Placement pro', 'Win all ' + placementGames + ' placement games in a season.', 1],
+      ...challengeClimbs.map(([league, score]) => ['climber-' + league, 'Climber: ' + leagueName(league), 'Reach ' + leagueName(league) + ' (Elo ' + score + ') in a season.', score, 'Elo']),
+    ]],
+    ['Teammates and rivals', [
+      ['best-friends', 'Best friends', 'Win 5 games with the same teammate.', 5],
+      ['nemesis', 'Nemesis', 'Beat the same opponent 5 times.', 5],
+      ['giant-slayer', 'Giant slayer', 'Beat a team whose average Elo is at least 100 above your team\'s.', 1],
+      ['social-butterfly', 'Social butterfly', 'Play with 5 different teammates.', 5],
+    ]],
   ];
 
-  // Badge art bounds [sheet, left, top, right, bottom] in Images/Achievmentbadges<sheet>.png (864x1152), excluding the baked-in labels.
+  // Badge art bounds [sheet, left, top, right, bottom] in each 864x1152 image, excluding the baked-in labels.
   const challengeSprites = {
     dedicated: [1, 134, 14, 334, 207], 'jack-1': [1, 145, 269, 322, 430], 'jack-2': [1, 140, 481, 327, 655], 'jack-3': [1, 147, 703, 321, 882], 'max-mastery': [1, 134, 925, 334, 1105],
     collector: [1, 557, 36, 701, 208], 'comfort-pick': [1, 565, 260, 694, 433], 'role-tactician': [1, 547, 487, 711, 656], 'role-disabler': [1, 546, 716, 712, 880], 'role-durable': [1, 546, 926, 712, 1105],
@@ -551,21 +566,28 @@ window.GoA = window.GoA || {};
     'on-fire-3': [3, 566, 15, 729, 193], 'comeback-kid': [3, 563, 241, 732, 421], marathon: [3, 566, 478, 730, 650], 'perfect-day': [3, 563, 707, 734, 880], regular: [3, 566, 935, 729, 1108],
     'placement-pro': [4, 118, 23, 316, 207], 'climber-gold': [4, 128, 259, 307, 435], 'climber-diamond': [4, 130, 486, 304, 664], 'climber-master': [4, 125, 705, 310, 893],
     'best-friends': [4, 547, 37, 747, 206], nemesis: [4, 575, 261, 719, 435], 'giant-slayer': [4, 569, 477, 731, 664], 'social-butterfly': [4, 556, 713, 738, 891], locked: [4, 568, 941, 726, 1107],
+    'mastery-tactician': ['mastery', 96, 0, 414, 175], 'mastery-farming': ['mastery', 449, 0, 775, 175],
+    'mastery-disabler': ['mastery', 96, 198, 414, 362], 'mastery-damager': ['mastery', 449, 198, 775, 362],
+    'mastery-durable': ['mastery', 96, 385, 414, 550], 'mastery-melee': ['mastery', 449, 385, 775, 550],
+    'mastery-pusher': ['mastery', 96, 573, 414, 737], 'mastery-tokens': ['mastery', 449, 573, 775, 737],
+    'mastery-sniper': ['mastery', 96, 761, 414, 923], 'mastery-healer': ['mastery', 96, 946, 414, 1111],
   };
 
   function challengeBadge(id, label) {
     const [sheet, left, top, right, bottom] = challengeSprites[id];
+    const image = sheet === 'mastery' ? 'Images/masteryAchievements/AchievmentMastery.png' : 'Images/Achievmentbadges' + sheet + '.png';
     const width = right - left + 1;
     const height = bottom - top + 1;
     const scale = 64 / Math.max(width, height);
     const px = value => (value * scale).toFixed(1) + 'px';
     return '<span class="records-challenge-badge" role="img" aria-label="' + escape(label) + '"><i style="width:' + px(width) + ';height:' + px(height) +
-      ';background-image:url(Images/Achievmentbadges' + sheet + '.png);background-size:' + px(864) + ' ' + px(1152) +
+      ';background-image:url(' + image + ');background-size:' + px(864) + ' ' + px(1152) +
       ';background-position:-' + px(left) + ' -' + px(top) + '"></i></span>';
   }
 
   function challengeProgress(games, player) {
-    const list = challengeList();
+    const groups = challengeGroups();
+    const list = groups.flatMap(([, entries]) => entries);
     const progress = new Map(list.map(([id, , , target]) => [id, { value: 0, target, unlocked: null }]));
     const advance = (id, value, game) => {
       const entry = progress.get(id);
@@ -617,7 +639,12 @@ window.GoA = window.GoA || {};
         comfortStreak = entry.champion === comfortChampion ? comfortStreak + 1 : 1;
         comfortChampion = entry.champion;
         advance('comfort-pick', comfortStreak, game);
-        roles.forEach(role => advance('role-' + role.toLowerCase(), increment(roleWins, role), game));
+        roles.forEach(role => {
+          const key = role.toLowerCase();
+          const wins = increment(roleWins, role);
+          advance('role-' + key, wins, game);
+          advance('mastery-' + key, wins, game);
+        });
         advance('flexible', challengeRoles.filter(role => roleWins.has(role)).length, game);
         if (challengeWinTypes[game.winType]) {
           advance(challengeWinTypes[game.winType], increment(winTypeWins, game.winType), game);
@@ -661,7 +688,21 @@ window.GoA = window.GoA || {};
     });
     // A day only counts as perfect once all of its games are in.
     days.forEach(day => { if (day.games >= 2 && !day.losses) advance('perfect-day', 1, day.last); });
-    return list.map(([id, name, description, target, unit], order) => ({ id, name, description, target, unit, order, ...progress.get(id) }));
+    return groups.map(([title, entries]) => [title, entries.map(([id, name, description, target, unit]) =>
+      ({ id, name, description, target, unit, ...progress.get(id) }))]);
+  }
+
+  function challengeDashboard(games, player) {
+    const groups = challengeProgress(games, player);
+    const challenges = groups.flatMap(([, entries]) => entries);
+    const unlocked = challenges.filter(challenge => challenge.unlocked).length;
+    return '<p class="records-dashboard-hint">' + unlocked + ' of ' + challenges.length +
+      ' unlocked. Challenges count every recorded game across all seasons.</p>' +
+      groups.map(([title, entries]) => {
+        entries.sort((first, second) =>
+          Number(!!second.unlocked) - Number(!!first.unlocked) || new Date(second.unlocked) - new Date(first.unlocked));
+        return '<h4>' + escape(title) + '</h4><ul class="records-challenges">' + entries.map(challengeCard).join('') + '</ul>';
+      }).join('');
   }
 
   // Elo bars start at the top of Wood league so a 1000 Elo player isn't shown as nearly Gold.
@@ -795,9 +836,6 @@ window.GoA = window.GoA || {};
       pointsFor(second) - pointsFor(first) || championName(first).localeCompare(championName(second)));
     const topMastery = masteryOrder[0];
     const pool = championList.map(([id]) => id).concat(masteryOrder.filter(id => !champions.has(id)));
-    const challenges = challengeProgress(group.games, selectedPlayer);
-    const unlockedChallenges = challenges.filter(challenge => challenge.unlocked)
-      .sort((first, second) => new Date(second.unlocked) - new Date(first.unlocked) || first.order - second.order);
     const emptyPeriod = !allGames.length
       ? '<div class="records-empty"><h3>No games for this player in Season ' + season + '</h3></div>'
       : '<div class="records-empty"><h3>No games in this period</h3><p>Choose a longer time range to see more stats.</p></div>';
@@ -919,9 +957,7 @@ window.GoA = window.GoA || {};
       games.length ? dashboardSection('Winning and losing streaks', streakChart(results)) +
       dashboardSection('Weekday activity heatmap', weekdayHeatmap(games)) : emptyPeriod,
         challenges:
-      dashboardSection('Challenges', '<p class="records-dashboard-hint">' + unlockedChallenges.length + ' of ' + challenges.length +
-        ' unlocked. Challenges count every recorded game across all seasons.</p><ul class="records-challenges">' +
-        unlockedChallenges.concat(challenges.filter(challenge => !challenge.unlocked)).map(challengeCard).join('') + '</ul>'),
+      dashboardSection('Challenges', challengeDashboard(group.games, selectedPlayer)),
       });
   }
 
