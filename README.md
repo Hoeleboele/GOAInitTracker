@@ -39,7 +39,7 @@ Under the rating, the dashboard shows the Elo change from the last ranked game a
 
 Open **Champions → Champion pool** to see each champion's current mastery points beneath their badge. **Overview** shows the champion with the most mastery points, breaking ties by champion name. Mastery carries over between seasons and counts all recorded games in the group, regardless of the **Season** and **Time range** filters. Each win adds 25 points and each loss adds 1 point, up to 999. The no-mastery icon appears only at 0 points. Levels I–V require 1, 125, 250, 375, and 625 points. Level V takes 25 wins if you have no losses.
 
-The **Challenges** tab shows 38 unlockable badges, with unlocked badges listed first, newest first, along with their unlock dates. Locked badges show progress. Challenges count every recorded game in the group across all seasons, regardless of the **Season** and **Time range** filters:
+The **Challenges** tab shows 38 unlockable badges, with unlocked badges listed first, newest first, along with their unlock dates. Every challenge has a progress bar, which is full once unlocked; Climber bars measure Elo from 800. Locked badges also show their progress count. Challenges count every recorded game in the group across all seasons, regardless of the **Season** and **Time range** filters:
 
 - **Mastery and champion pool:** Dedicated (Level V), Jack of all trades I–III (mastery with 10, 20, or every champion), Max mastery (999 points), Collector (Level III with 5 champions), Comfort pick (5 wins in a row on the same champion; a loss or a win on another champion resets the streak).
 - **Roles:** a role main badge for 5 wins with champions of each role, Flexible (a win with every role), Support main (5 games as a Healer).

@@ -664,6 +664,17 @@ window.GoA = window.GoA || {};
     return list.map(([id, name, description, target, unit], order) => ({ id, name, description, target, unit, order, ...progress.get(id) }));
   }
 
+  // Elo bars start at the top of Wood league so a 1000 Elo player isn't shown as nearly Gold.
+  const challengeEloFloor = 800;
+
+  function challengeProgressBar({ name, target, unit, value, unlocked }) {
+    const floor = unit === 'Elo' ? challengeEloFloor : 0;
+    const max = target - floor;
+    const current = unlocked ? max : Math.max(0, Math.min(max, value - floor));
+    const percent = Math.floor(current / max * 100);
+    return '<progress max="' + max + '" value="' + current + '" aria-label="' + escape(name) + ' progress" aria-valuetext="' + percent + '%"></progress>';
+  }
+
   function challengeCard(challenge) {
     const { id, name, description, target, unit, value, unlocked } = challenge;
     const shown = Math.min(value, target);
@@ -676,7 +687,7 @@ window.GoA = window.GoA || {};
       challengeBadge(unlocked ? id : 'locked', name + (unlocked ? ' badge' : ' badge (locked)')) +
       '<span><strong>' + escape(name) + '</strong><small>' + escape(description) + '</small>' +
       '<small class="records-challenge-status">' + status + '</small>' +
-      (unlocked || target === 1 ? '' : '<progress max="' + target + '" value="' + shown + '" aria-label="' + escape(name) + ' progress"></progress>') +
+      challengeProgressBar(challenge) +
       '</span></li>';
   }
 

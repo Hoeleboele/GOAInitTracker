@@ -968,6 +968,15 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
   await expect(card('siege-master').locator('.records-challenge-status')).toHaveText('0 / 5');
   await expect(card('on-fire-1')).toHaveClass(/is-unlocked/);
   await expect(card('dedicated').locator('.records-challenge-status')).toHaveText('125 / 625 points');
+  await expect(panel.locator('.records-challenge progress')).toHaveCount(38);
+  const bar = id => card(id).locator('progress').evaluate(element => [element.value, element.max]);
+  expect(await bar('dedicated')).toEqual([125, 625]);
+  expect(await bar('giant-slayer')).toEqual([1, 1]);
+  expect(await bar('triple-threat')).toEqual([1, 3]);
+  const [elo, eloMax] = await bar('climber-diamond');
+  expect(eloMax).toBe(500);
+  expect(elo).toBeGreaterThan(300);
+  expect(elo).toBeLessThan(400);
   const summary = await panel.locator('.records-dashboard-hint').textContent();
   expect(summary).toMatch(/ of 38 unlocked/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
