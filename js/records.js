@@ -481,18 +481,18 @@ window.GoA = window.GoA || {};
   }
 
   const masteryWin = 25;
-  const masteryLoss = 5;
+  const masteryLoss = 1;
   const masteryCap = 999;
   const masteryLevels = [[625, 'V'], [375, 'IV'], [250, 'III'], [125, 'II'], [1, 'I']];
 
   function championMastery(games, player) {
     const points = new Map();
-    games.slice().sort(compareGameOrder).forEach(game => {
+    games.forEach(game => {
       const entry = game.players.find(entry => playerKey(entry.name) === player);
       if (!entry) return;
-      const change = entry.team === game.winner ? masteryWin : -masteryLoss;
+      const change = entry.team === game.winner ? masteryWin : masteryLoss;
       const total = (points.get(entry.champion) || 0) + change;
-      points.set(entry.champion, Math.max(0, Math.min(masteryCap, total)));
+      points.set(entry.champion, Math.min(masteryCap, total));
     });
     return points;
   }
@@ -503,7 +503,7 @@ window.GoA = window.GoA || {};
       '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + (level ? 'Level ' + level : 'No mastery badge') + '</small>' +
       (stats ? '<small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small>' : '') + '</span>' +
       '<span class="records-mastery-display"><span class="records-mastery-badge records-mastery-badge--' + (level || 'unplayed') +
-      '" aria-hidden="true"></span><small class="records-mastery-points">' + points + ' points</small></span>' +
+      '" aria-hidden="true"></span><small class="records-mastery-points">' + points + (points === 1 ? ' point' : ' points') + '</small></span>' +
       (stats ? '<b>' + winRate(stats.wins, stats.games) + '</b>' : '') + '</div>';
   }
 
@@ -712,7 +712,7 @@ window.GoA = window.GoA || {};
         champions:
       dashboardSection('Champion pool', (games.length ? '<p class="records-dashboard-hint">Most played: ' +
         escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' : '') +
-        '<p class="records-dashboard-hint">Mastery counts all recorded seasons. Wins add ' + masteryWin + ' points; losses deduct ' + masteryLoss + '.</p>' +
+        '<p class="records-dashboard-hint">Mastery carries over between seasons. Wins add ' + masteryWin + ' points; a loss adds ' + masteryLoss + ' point.</p>' +
         dashboardRows('dashboardMoreChampions', pool, id => masteryRow(id, pointsFor(id), champions.get(id)))) +
       (games.length ? dashboardSection('Champion matchup heatmap', matchupHeatmap(matchups)) : emptyPeriod),
         players:

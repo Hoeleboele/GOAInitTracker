@@ -214,6 +214,7 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
   await expect(page.locator('#dashboardSeason')).toHaveValue('2');
   await expect(rating).toHaveText('Rating: Placement 0/3');
   await expect(page.locator('#recordsTotalGames')).toHaveText('3');
+  await expect(page.locator('#dashboardPanel-overview .records-mastery-points')).toHaveText('75 points');
 
   await page.selectOption('#dashboardSeason', '1');
   await expect(rating).toHaveText('Rating: Elo 1100');
@@ -700,7 +701,7 @@ test('player dashboard derives group results and opens matches from history', as
   await expect(dashboard).toContainText('No player games yet');
 });
 
-test('dashboard champion mastery uses chronological wins and losses across seasons', async ({ page }) => {
+test('dashboard champion mastery earns points from wins and losses across seasons', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const makeGame = (champion, index, winner = 'blue') => ({
     id: champion + '-' + index,
@@ -715,7 +716,7 @@ test('dashboard champion mastery uses chronological wins and losses across seaso
   });
   const games = [['arien', 24], ['bain', 15], ['brogan', 10], ['cutter', 5], ['dodger', 1]]
     .flatMap(([champion, count]) => Array.from({ length: count }, (_, index) => makeGame(champion, index)));
-  games.push(makeGame('dodger', -1, 'orange'), makeGame('dodger', 1, 'orange'));
+  games.push(makeGame('dodger', -1, 'orange'), makeGame('dodger', 1, 'orange'), makeGame('emmit', 0, 'orange'));
   await page.route('**/api/groups**', route => route.fulfill({
     json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 3, games: games.slice().reverse() },
   }));
@@ -738,8 +739,8 @@ test('dashboard champion mastery uses chronological wins and losses across seaso
   await expect(row('Arien')).toContainText('Level IV');
   await expect(points('Arien')).toHaveText('600 points');
   await pool.getByRole('button', { name: 'Load more' }).click();
-  for (const [name, level, score] of [['Bain', 'IV', 375], ['Brogan', 'III', 250], ['Cutter', 'II', 125], ['Dodger', 'I', 20]]) {
-    await expect(points(name)).toHaveText(score + ' points');
+  for (const [name, level, score] of [['Bain', 'IV', 375], ['Brogan', 'III', 250], ['Cutter', 'II', 125], ['Dodger', 'I', 27], ['Emmitt', 'I', 1]]) {
+    await expect(points(name)).toHaveText(score + (score === 1 ? ' point' : ' points'));
     await expect(row(name).locator('.records-mastery-badge--' + level)).toBeVisible();
   }
   await expect(points('Brynn')).toHaveText('0 points');
@@ -769,16 +770,16 @@ test('dashboard champion mastery uses chronological wins and losses across seaso
 
   games.push(makeGame('arien', 25, 'orange'));
   await page.click('#refreshRecords');
-  await expect(points('Arien')).toHaveText('620 points');
-  await expect(row('Arien').locator('.records-mastery-badge--IV')).toBeVisible();
+  await expect(points('Arien')).toHaveText('626 points');
+  await expect(badge).toBeVisible();
   for (let index = 26; index <= 41; index++) games.push(makeGame('arien', index));
   await page.click('#refreshRecords');
   await expect(points('Arien')).toHaveText('999 points');
   games.push(makeGame('arien', 42, 'orange'));
   await page.click('#refreshRecords');
-  await expect(points('Arien')).toHaveText('994 points');
+  await expect(points('Arien')).toHaveText('999 points');
   await page.selectOption('#dashboardPlayer', 'bob');
-  await expect(points('Brynn')).toHaveText('25 points');
+  await expect(points('Brynn')).toHaveText('197 points');
   await expect(points('Arien')).toHaveText('0 points');
   await dashboard.getByRole('tab', { name: 'Overview' }).click();
   await expect(overview.locator('.records-mastery-row strong')).toHaveText('Brynn');
@@ -2047,8 +2048,8 @@ test('dashboard share link copies a token URL that opens only a read-only dashbo
   await expect(page.locator('#dashboardSettingsButton, [data-dashboard-game], [data-edit-game]')).toHaveCount(0);
   await expect(page.locator('#recordsDashboardContent .records-dashboard-game')).toContainText('Loss');
   await page.locator('#recordsDashboardContent').getByRole('tab', { name: 'Champions' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Champions' }).locator('.records-mastery-row').filter({ hasText: 'Bain' }))
-    .toContainText('0 points');
+  await expect(page.getByRole('tabpanel', { name: 'Champions' }).locator('.records-mastery-row').filter({ hasText: 'Bain' })
+    .locator('.records-mastery-points')).toHaveText('1 point');
 
   await page.route('**/api/dashboard-shares/**', route => route.fulfill({ status: 404, json: { error: 'This shared dashboard is no longer available.' } }));
   await page.reload();
