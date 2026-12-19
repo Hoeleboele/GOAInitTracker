@@ -4,6 +4,11 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
+async function pickChampion(row, champion) {
+  await row.locator('.records-champion-button').click();
+  await row.page().locator(`#championGrid [data-champion="${champion}"]`).click();
+}
+
 test('game records opens on the group home with the last three matches and preserves tab selection when refreshed', async ({ page }) => {
   const games = ['26', '29', '27', '28'].map((day, index) => ({
     id: 'game-' + day, createdAt: '2026-06-' + day + 'T12:00:00.000Z', winner: index % 2 ? 'orange' : 'blue', winType: 'kills',
@@ -143,7 +148,7 @@ test('Elo placements and team ratings replay deterministically after history cha
 
   await page.click('#historyTab');
   await page.locator('[data-game-id="a"] [data-edit-game]').click();
-  await page.selectOption('[name=winner]', 'orange');
+  await page.check('[name=winner][value=orange]');
   await page.click('button:has-text("Save game")');
   await page.click('#statsTab');
   await expect(alice).toContainText('Bronze');
@@ -470,23 +475,25 @@ test('group games and player statistics are shared across devices', async ({ bro
   await first.click('#showGameForm');
   const rows = first.locator('.records-player-row');
   await expect(rows).toHaveCount(4);
-  await expect(rows.locator('[name=team]').evaluateAll(teams => teams.map(team => team.value))).resolves.toEqual(['blue', 'blue', 'orange', 'orange']);
-  await first.click('#addRecordPlayer');
+  await expect(first.locator('[data-team=blue] .records-player-row')).toHaveCount(2);
+  await expect(first.locator('[data-team=orange] .records-player-row')).toHaveCount(2);
+  await first.click('[data-add-team=blue]');
+  await first.click('[data-add-team=orange]');
   await expect(rows).toHaveCount(6);
   await rows.nth(5).getByRole('button', { name: 'Remove player' }).click();
-  await rows.nth(4).getByRole('button', { name: 'Remove player' }).click();
+  await rows.nth(2).getByRole('button', { name: 'Remove player' }).click();
   await expect(rows).toHaveCount(4);
-  await first.selectOption('[name=winner]', 'blue');
-  await first.selectOption('[name=winType]', 'end-game-push');
+  await first.check('[name=winner][value=blue]');
+  await first.check('[name=winType][value=end-game-push]');
   await rows.nth(0).locator('[name=player]').fill(' a lice ');
-  await rows.nth(0).locator('[name=champion]').selectOption('arien');
+  await pickChampion(rows.nth(0), 'arien');
   await rows.nth(1).locator('[name=player]').fill('Bob');
-  await rows.nth(1).locator('[name=champion]').selectOption('bain');
+  await pickChampion(rows.nth(1), 'bain');
   await rows.nth(1).locator('[name=player]').fill('A l i c e');
   await rows.nth(2).locator('[name=player]').fill('Carol');
-  await rows.nth(2).locator('[name=champion]').selectOption('cutter');
+  await pickChampion(rows.nth(2), 'cutter');
   await rows.nth(3).locator('[name=player]').fill('Diane');
-  await rows.nth(3).locator('[name=champion]').selectOption('brynn');
+  await pickChampion(rows.nth(3), 'brynn');
   await first.click('button:has-text("Save game")');
   await expect(first.locator('#recordsStatus')).toContainText('unique players');
   expect(games).toHaveLength(0);
@@ -543,8 +550,8 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(second.locator('#recordPlayerNames option[value="Host"]')).toHaveCount(1);
   await expect(second.locator('#recordPlayerNames option[value="Carol"]')).toHaveCount(1);
   await expect(second.locator('#recordPlayerNames option[value="Alice"]')).toHaveCount(1);
-  await second.selectOption('[name=winner]', 'orange');
-  await second.selectOption('[name=winType]', 'kills');
+  await second.check('[name=winner][value=orange]');
+  await second.check('[name=winType][value=kills]');
   const secondRows = second.locator('.records-player-row');
   await expect(secondRows).toHaveCount(4);
   await second.click('#copyLastLineup');
@@ -552,7 +559,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(secondRows.nth(1).locator('[name=player]')).toHaveValue('Bob');
   await expect(secondRows.nth(2).locator('[name=player]')).toHaveValue('Carol');
   await expect(secondRows.nth(3).locator('[name=player]')).toHaveValue('Diane');
-  await secondRows.nth(1).locator('[name=champion]').selectOption('brogan');
+  await pickChampion(secondRows.nth(1), 'brogan');
   await second.click('button:has-text("Save game")');
   await expect(second.locator('#recordsStats')).toContainText('50%');
   await second.selectOption('#playerStatsSort', 'name');
@@ -570,12 +577,12 @@ test('group games and player statistics are shared across devices', async ({ bro
   await first.click('#historyTab');
   await first.getByRole('button', { name: 'Edit game' }).first().click();
   await expect(first.locator('#gameFormTitle')).toHaveText('Edit game');
-  await expect(first.locator('[name=winner]')).toHaveValue('orange');
+  await expect(first.locator('[name=winner][value=orange]')).toBeChecked();
   await expect(first.locator('.records-player-row').nth(1).locator('[name=champion]')).toHaveValue('brogan');
-  await first.selectOption('[name=winner]', 'blue');
+  await first.check('[name=winner][value=blue]');
   await first.click('button:has-text("Save game")');
   await expect(first.locator('#recordsStatus')).toContainText('Edit failed.');
-  await expect(first.locator('[name=winner]')).toHaveValue('blue');
+  await expect(first.locator('[name=winner][value=blue]')).toBeChecked();
   expect(games[0].winner).toBe('orange');
   await first.click('button:has-text("Save game")');
   await expect(first.locator('#recordsHistory')).toContainText('Kills victory');
@@ -587,7 +594,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(second.locator('.records-stat', { hasText: 'Alice' }).locator('.records-champion-stats')).toContainText('100%');
   await second.click('#showGameForm');
   await expect(second.locator('#gameFormTitle')).toHaveText('Record a game');
-  await expect(second.locator('[name=winner]')).toHaveValue('');
+  await expect(second.locator('[name=winner]:checked')).toHaveCount(0);
   await Promise.all(contexts.map(context => context.close()));
 });
 
@@ -1340,18 +1347,19 @@ test("copying a match creates a new game with its lineup and today's date", asyn
   await page.getByRole('button', { name: 'Copy game' }).click();
   await expect(page.locator('#gameFormTitle')).toHaveText('Record a game');
   await expect(page.locator('#recordGameDate')).toHaveValue(today);
-  await expect(page.locator('[name=winner]')).toHaveValue('');
-  await expect(page.locator('[name=winType]')).toHaveValue('');
+  await expect(page.locator('[name=winner]:checked')).toHaveCount(0);
+  await expect(page.locator('[name=winType]:checked')).toHaveCount(0);
+  await expect(page.locator('[name=dayNumber]')).toHaveValue('1');
   const rows = page.locator('.records-player-row');
   await expect(rows).toHaveCount(4);
   for (let index = 0; index < game.players.length; index++) {
     await expect(rows.nth(index).locator('[name=player]')).toHaveValue(game.players[index].name);
     await expect(rows.nth(index).locator('[name=champion]')).toHaveValue(game.players[index].champion);
-    await expect(rows.nth(index).locator('[name=team]')).toHaveValue(game.players[index].team);
+    expect(await rows.nth(index).evaluate(row => row.closest('[data-team]').dataset.team)).toBe(game.players[index].team);
   }
 
-  await page.selectOption('[name=winner]', 'orange');
-  await page.selectOption('[name=winType]', 'push');
+  await page.check('[name=winner][value=orange]');
+  await page.check('[name=winType][value=push]');
   await page.click('button:has-text("Save game")');
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(2);
   expect(createdGame).toMatchObject({
@@ -1359,6 +1367,83 @@ test("copying a match creates a new game with its lineup and today's date", asyn
     winType: 'push',
     players: game.players,
     createdAt: today + 'T12:00:00.000Z',
+  });
+});
+
+test('recording a game fills the game of the day and picks players, champions, and teams quickly', async ({ page }) => {
+  const lineup = [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }];
+  const games = [
+    { id: 'one', createdAt: '2026-06-29T12:00:00.000Z', dayNumber: 1, winner: 'blue', winType: 'kills', players: lineup },
+    { id: 'two', createdAt: '2026-06-29T12:00:00.000Z', winner: 'blue', winType: 'kills', players: lineup },
+    { id: 'three', createdAt: '2026-06-28T12:00:00.000Z', winner: 'blue', winType: 'kills', players: lineup },
+  ];
+  const roster = ['Alice', 'Bob', 'Carol', 'Diane'];
+  let posted;
+  await page.route('**/api/groups**', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: roster, added: false } });
+    if (request.method() === 'POST') {
+      posted = request.postDataJSON();
+      return route.fulfill({ status: 201, json: { ...posted, id: 'new', createdAt: posted.playedOn + 'T12:00:00.000Z' } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: roster, games } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#showGameForm');
+
+  const dayNumber = page.locator('[name=dayNumber]');
+  await page.fill('#recordGameDate', '2026-06-29');
+  await expect(dayNumber).toHaveValue('3');
+  await page.fill('#recordGameDate', '2026-06-28');
+  await expect(dayNumber).toHaveValue('2');
+
+  const rows = page.locator('.records-player-row');
+  const chip = name => page.locator('#recordRosterChips').getByRole('button', { name, exact: true });
+  await chip('Alice').click();
+  await expect(rows.nth(0).locator('[name=player]')).toHaveValue('Alice');
+  await expect(chip('Alice')).toBeDisabled();
+  await rows.nth(3).locator('[name=player]').focus();
+  await chip('Bob').click();
+  await expect(rows.nth(3).locator('[name=player]')).toHaveValue('Bob');
+  await chip('Carol').click();
+  await expect(rows.nth(1).locator('[name=player]')).toHaveValue('Carol');
+
+  await pickChampion(rows.nth(0), 'arien');
+  await rows.nth(1).locator('.records-champion-button').click();
+  await expect(page.locator('#championPickerTitle')).toHaveText('Choose a champion for Carol');
+  await expect(page.locator('#championGrid [data-champion="arien"]')).toBeDisabled();
+  await page.fill('#championSearch', 'bro');
+  await page.press('#championSearch', 'Enter');
+  await expect(page.locator('#championPicker')).not.toBeVisible();
+  await expect(rows.nth(1).locator('[name=champion]')).toHaveValue('brogan');
+  await expect(rows.nth(1).locator('.records-champion-button')).toContainText('Brogan');
+
+  await rows.nth(1).getByRole('button', { name: 'Move player to Orange team' }).click();
+  await expect(page.locator('[data-team=blue] .records-player-row')).toHaveCount(1);
+  await expect(page.locator('[data-team=orange] .records-player-row')).toHaveCount(3);
+  await chip('Diane').click();
+  const orange = page.locator('[data-team=orange] .records-player-row');
+  await expect(orange.nth(0).locator('[name=player]')).toHaveValue('Diane');
+  await pickChampion(orange.nth(0), 'cutter');
+  await pickChampion(orange.nth(1), 'bain');
+
+  await page.check('[name=winner][value=blue]');
+  await page.check('[name=winType][value=push]');
+  await page.click('button:has-text("Save game")');
+  await expect.poll(() => posted).toBeTruthy();
+  expect(posted).toMatchObject({
+    winner: 'blue', winType: 'push', playedOn: '2026-06-28', dayNumber: 2,
+    players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' },
+      { name: 'Diane', champion: 'cutter', team: 'orange' },
+      { name: 'Bob', champion: 'bain', team: 'orange' },
+      { name: 'Carol', champion: 'brogan', team: 'orange' },
+    ],
   });
 });
 
@@ -1470,7 +1555,7 @@ test('champion standings combine players and update after editing games', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.click('#historyTab');
   await page.getByRole('button', { name: 'Edit game' }).nth(1).click();
-  await page.selectOption('[name=winner]', 'blue');
+  await page.check('[name=winner][value=blue]');
   await page.click('button:has-text("Save game")');
   await page.click('#championsTab');
   await expect(arien).toContainText('2 wins / 2 games');

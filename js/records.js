@@ -678,38 +678,139 @@ window.GoA = window.GoA || {};
     element('recordsChampionStatsList').innerHTML = championStandings.length ? '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div>' + championStandings.map(champion => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + champion.stats.wins + ' ' + (champion.stats.wins === 1 ? 'win' : 'wins') + ' / ' + champion.stats.games + ' ' + (champion.stats.games === 1 ? 'game' : 'games') + '</small></span><b>' + percentage(champion.stats.wins, champion.stats.games) + '</b></div>').join('') : '<div class="records-empty"><h3>No champion stats yet</h3><p>Record a game to see standings.</p></div>';
   }
 
-  function updateAddPlayerButton() {
-    element('addRecordPlayer').disabled = element('recordPlayers').children.length + 2 > 10;
+  const maxRecordPlayers = 10;
+  const teamLabels = { blue: 'Blue', orange: 'Orange' };
+  const otherTeam = team => team === 'blue' ? 'orange' : 'blue';
+  const nameKey = value => normalizeName(value).toLowerCase();
+  const playerRows = () => Array.from(element('recordPlayers').querySelectorAll('.records-player-row'));
+  const teamRows = team => element('recordPlayers').querySelector('[data-team="' + team + '"] .records-team-rows');
+  const rowTeam = row => row.closest('[data-team]').dataset.team;
+  let activePlayerInput = null;
+  let championPickerRow = null;
+
+  function clearPlayers() {
+    teamRows('blue').innerHTML = '';
+    teamRows('orange').innerHTML = '';
+    activePlayerInput = null;
+  }
+
+  function setChampion(row, id) {
+    const champion = GoA.charData(id);
+    const button = row.querySelector('.records-champion-button');
+    row.querySelector('[name=champion]').value = champion ? id : '';
+    button.querySelector('img').src = GoA.charIconPath(champion ? id : '');
+    button.querySelector('span').textContent = champion ? champion.name : 'Select champion';
+    button.classList.toggle('records-champion-button--empty', !champion);
+  }
+
+  function updatePlayerForm() {
+    const rows = playerRows();
+    element('recordPlayers').querySelectorAll('[data-add-team]').forEach(button => { button.disabled = rows.length >= maxRecordPlayers; });
+    rows.forEach(row => {
+      const label = 'Move player to ' + teamLabels[otherTeam(rowTeam(row))] + ' team';
+      const swap = row.querySelector('.records-swap-team');
+      swap.setAttribute('aria-label', label);
+      swap.title = label;
+    });
+    const usedNames = new Set(rows.map(row => nameKey(row.querySelector('[name=player]').value)).filter(Boolean));
+    element('recordRosterChips').querySelectorAll('[data-roster-name]').forEach(chip => { chip.disabled = usedNames.has(nameKey(chip.dataset.rosterName)); });
+  }
+
+  function renderRosterChips() {
+    const names = Array.from(element('recordPlayerNames').options).map(option => option.value);
+    element('recordRosterPicker').hidden = !names.length;
+    element('recordRosterChips').innerHTML = names.map(name => '<button type="button" class="records-roster-chip" data-roster-name="' + escape(name) + '">' + escape(name) + '</button>').join('');
   }
 
   function addPlayer(team, player) {
-    const rows = element('recordPlayers');
-    if (rows.children.length >= 10) return;
+    if (playerRows().length >= maxRecordPlayers) return null;
     const row = document.createElement('div');
     row.className = 'records-player-row';
-    row.innerHTML = '<div class="records-player-name"><label>Player<input type="text" name="player" maxlength="30" list="recordPlayerNames" placeholder="Player name" required></label><button type="button" class="btn btn-sm btn-secondary records-choose-player" aria-expanded="false">Choose existing player</button><label class="records-player-picker" hidden>Existing player<select><option value="">Select player</option>' + Array.from(element('recordPlayerNames').options).map(option => '<option value="' + escape(option.value) + '">' + escape(option.value) + '</option>').join('') + '</select></label></div><label>Champion<select name="champion" required><option value="">Select champion</option>' + GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '">' + escape(champion.name) + '</option>').join('') + '</select></label><label>Team<select name="team"><option value="blue">Blue</option><option value="orange">Orange</option></select></label><button class="records-remove" type="button" title="Remove player" aria-label="Remove player">×</button>';
-    row.querySelector('[name=team]').value = team || 'blue';
-    if (player) {
-      row.querySelector('[name=player]').value = player.name;
-      row.querySelector('[name=champion]').value = player.champion;
-    }
-    const picker = row.querySelector('.records-player-picker');
-    const choose = row.querySelector('.records-choose-player');
-    choose.addEventListener('click', () => {
-      picker.hidden = !picker.hidden;
-      choose.setAttribute('aria-expanded', String(!picker.hidden));
-      if (!picker.hidden) picker.querySelector('select').focus();
-    });
-    picker.querySelector('select').addEventListener('change', event => {
-      if (!event.target.value) return;
-      row.querySelector('[name=player]').value = event.target.value;
-      picker.hidden = true;
-      choose.setAttribute('aria-expanded', 'false');
-    });
-    row.querySelector('.records-remove').addEventListener('click', () => { row.remove(); updateAddPlayerButton(); });
-    rows.appendChild(row);
-    updateAddPlayerButton();
+    row.innerHTML = '<label class="records-player-name">Player<input type="text" name="player" maxlength="30" list="recordPlayerNames" placeholder="Player name" autocomplete="off" required></label>' +
+      '<label class="records-champion-field">Champion<button type="button" class="records-champion-button" aria-haspopup="dialog"><img src="" alt=""><span></span></button><input type="hidden" name="champion"></label>' +
+      '<button class="records-swap-team" type="button">⇄</button>' +
+      '<button class="records-remove" type="button" title="Remove player" aria-label="Remove player">×</button>';
+    if (player) row.querySelector('[name=player]').value = player.name;
+    setChampion(row, player ? player.champion : '');
+    teamRows(team === 'orange' ? 'orange' : 'blue').appendChild(row);
+    updatePlayerForm();
+    return row;
   }
+
+  function renderChampionGrid() {
+    const query = element('championSearch').value.trim().toLowerCase();
+    const current = championPickerRow.querySelector('[name=champion]').value;
+    const takenBy = new Map(playerRows().filter(row => row !== championPickerRow && row.querySelector('[name=champion]').value)
+      .map(row => [row.querySelector('[name=champion]').value, normalizeName(row.querySelector('[name=player]').value)]));
+    const champions = GoA.CHARACTERS.filter(champion => champion.name.toLowerCase().includes(query));
+    element('championGrid').innerHTML = champions.length ? champions.map(champion => {
+      const taken = takenBy.has(champion.id);
+      const title = taken ? (takenBy.get(champion.id) ? 'Picked by ' + takenBy.get(champion.id) : 'Already picked') : champion.name;
+      return '<button type="button" class="records-champion-option" data-champion="' + escape(champion.id) + '" aria-pressed="' + (champion.id === current) + '" title="' + escape(title) + '"' + (taken ? ' disabled' : '') + '><img src="' + escape(GoA.charIconPath(champion.id)) +       '" alt=""><span>' + escape(champion.name) + '</span></button>';
+    }).join('') : '<p class="records-champion-empty">No champions match.</p>';
+  }
+
+  function openChampionPicker(row) {
+    championPickerRow = row;
+    const playerName = normalizeName(row.querySelector('[name=player]').value);
+    element('championPickerTitle').textContent = 'Choose a champion' + (playerName ? ' for ' + playerName : '');
+    element('championSearch').value = '';
+    renderChampionGrid();
+    element('championPicker').showModal();
+    // Avoid popping up the on-screen keyboard over the grid on touch devices.
+    if (window.matchMedia('(pointer: fine)').matches) element('championSearch').focus();
+  }
+
+  function chooseChampion(id) {
+    setChampion(championPickerRow, id);
+    element('championPicker').close();
+    championPickerRow.querySelector('.records-champion-button').focus();
+  }
+
+  element('recordPlayers').addEventListener('click', event => {
+    const add = event.target.closest('[data-add-team]');
+    if (add) { addPlayer(add.dataset.addTeam); return; }
+    const row = event.target.closest('.records-player-row');
+    if (!row) return;
+    if (event.target.closest('.records-remove')) { row.remove(); updatePlayerForm(); }
+    else if (event.target.closest('.records-swap-team')) { teamRows(otherTeam(rowTeam(row))).appendChild(row); updatePlayerForm(); }
+    else if (event.target.closest('.records-champion-button')) openChampionPicker(row);
+  });
+  element('recordPlayers').addEventListener('input', updatePlayerForm);
+  element('recordPlayers').addEventListener('focusin', event => { if (event.target.name === 'player') activePlayerInput = event.target; });
+  element('recordRosterChips').addEventListener('click', event => {
+    const chip = event.target.closest('[data-roster-name]');
+    if (!chip || chip.disabled) return;
+    const isEmpty = input => !input.value.trim();
+    let input = activePlayerInput && activePlayerInput.isConnected && isEmpty(activePlayerInput)
+      ? activePlayerInput
+      : playerRows().map(row => row.querySelector('[name=player]')).find(isEmpty);
+    if (!input) {
+      const row = addPlayer(teamRows('blue').children.length <= teamRows('orange').children.length ? 'blue' : 'orange');
+      if (!row) { status('All ' + maxRecordPlayers + ' player slots are filled.', true); return; }
+      input = row.querySelector('[name=player]');
+    }
+    input.value = chip.dataset.rosterName;
+    activePlayerInput = null;
+    updatePlayerForm();
+  });
+  element('championSearch').addEventListener('input', renderChampionGrid);
+  element('championSearch').addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const option = element('championGrid').querySelector('[data-champion]:not(:disabled)');
+    if (option) chooseChampion(option.dataset.champion);
+  });
+  element('championGrid').addEventListener('click', event => {
+    const option = event.target.closest('[data-champion]');
+    if (option && !option.disabled) chooseChampion(option.dataset.champion);
+  });
+  element('closeChampionPicker').addEventListener('click', () => element('championPicker').close());
+  element('championPicker').addEventListener('click', event => {
+    if (event.target !== element('championPicker')) return;
+    const box = element('championPicker').getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) element('championPicker').close();
+  });
 
   element('btnRecords').addEventListener('click', () => {
     GoA.setStatus('');
@@ -1068,20 +1169,27 @@ window.GoA = window.GoA || {};
   element('clearHistoryFilters').addEventListener('click', () => { resetHistoryFilters(); renderHistory(); });
   element('playerStatsSort').addEventListener('change', renderGroup);
   element('championStatsSort').addEventListener('change', renderGroup);
+  let editingDay = null;
+  function nextDayNumber(date) {
+    return group.games.filter(game => game.id !== editingGameId && gameDateValue(game.createdAt) === date).length + 1;
+  }
   function showGameForm(game, copy = false) {
     if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
     editingGameId = game && !copy ? game.id : null;
-    element('recordGameForm').reset();
-    element('recordPlayers').innerHTML = '';
+    const form = element('recordGameForm');
+    form.reset();
+    clearPlayers();
+    renderRosterChips();
     element('recordGameDate').value = game && !copy ? gameDateValue(game.createdAt) : localDateValue();
+    editingDay = editingGameId !== null ? { date: element('recordGameDate').value, dayNumber: game.dayNumber ?? '' } : null;
+    form.elements.dayNumber.value = editingDay ? editingDay.dayNumber : nextDayNumber(element('recordGameDate').value);
     element('copyLastLineup').hidden = !!game || !group.games.length;
     element('gameFormKicker').textContent = game && !copy ? 'EDIT MATCH' : 'NEW MATCH';
     element('gameFormTitle').textContent = game && !copy ? 'Edit game' : 'Record a game';
     if (game) {
       if (!copy) {
-        element('recordGameForm').elements.winner.value = game.winner;
-        element('recordGameForm').elements.winType.value = game.winType;
-        element('recordGameForm').elements.dayNumber.value = game.dayNumber ?? '';
+        form.elements.winner.value = game.winner;
+        form.elements.winType.value = game.winType;
       }
       game.players.forEach(player => addPlayer(player.team, player));
     } else {
@@ -1090,16 +1198,20 @@ window.GoA = window.GoA || {};
       addPlayer('orange');
       addPlayer('orange');
     }
-    updateAddPlayerButton();
+    updatePlayerForm();
     selectView('form');
   }
   element('showGameForm').addEventListener('click', () => showGameForm(null));
+  element('recordGameDate').addEventListener('change', event => {
+    if (!event.target.value) return;
+    element('recordGameForm').elements.dayNumber.value = editingDay && event.target.value === editingDay.date ? editingDay.dayNumber : nextDayNumber(event.target.value);
+  });
   element('copyLastLineup').addEventListener('click', () => {
     if (!group || !group.games.length) return;
     const lastGame = group.games.slice().sort(newestFirst)[0];
-    element('recordPlayers').innerHTML = '';
+    clearPlayers();
     lastGame.players.forEach(player => addPlayer(player.team, player));
-    updateAddPlayerButton();
+    updatePlayerForm();
   });
   const editFromMatchCard = event => {
     const button = event.target.closest('[data-copy-game], [data-edit-game]');
@@ -1114,11 +1226,6 @@ window.GoA = window.GoA || {};
     editFromMatchCard(event);
   });
   element('cancelGame').addEventListener('click', () => selectView('group'));
-  element('addRecordPlayer').addEventListener('click', () => {
-    if (element('recordPlayers').children.length + 2 > 10) return;
-    addPlayer('blue');
-    addPlayer('orange');
-  });
   element('recordGameForm').addEventListener('submit', async event => {
     event.preventDefault();
     if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
@@ -1128,7 +1235,11 @@ window.GoA = window.GoA || {};
       status('Enter a positive whole number for game of the day.', true);
       return;
     }
-    const players = Array.from(element('recordPlayers').children).map(row => ({ name: normalizeName(row.querySelector('[name=player]').value), champion: row.querySelector('[name=champion]').value, team: row.querySelector('[name=team]').value }));
+    const players = playerRows().map(row => ({ name: normalizeName(row.querySelector('[name=player]').value), champion: row.querySelector('[name=champion]').value, team: rowTeam(row) }));
+    if (players.some(player => !player.champion)) {
+      status('Choose a champion for every player.', true);
+      return;
+    }
     if (players.length < 2 || !players.some(player => player.team === 'blue') || !players.some(player => player.team === 'orange') || players.some(player => !player.name || player.name.length > 30) || new Set(players.map(player => player.name.toLowerCase())).size !== players.length || new Set(players.map(player => player.champion)).size !== players.length) {
       status('Add unique players and champions on both teams.', true);
       return;

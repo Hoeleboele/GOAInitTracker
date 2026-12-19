@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=df94c616606f" />
+  <link rel="stylesheet" href="styles.css?v=2ee5a834600b" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -359,16 +359,25 @@
         <div class="records-section-head"><div><span class="records-kicker" id="gameFormKicker">NEW MATCH</span><h2 id="gameFormTitle">Record a game</h2></div><button class="btn btn-sm btn-ghost" id="cancelGame" type="button">Cancel</button></div>
         <form id="recordGameForm">
           <div class="records-result-fields">
-            <label>Winning team<select name="winner" required><option value="">Select team</option><option value="blue">Blue</option><option value="orange">Orange</option></select></label>
-            <label>Victory type<select name="winType" required><option value="">Select victory</option><option value="kills">Kills</option><option value="push">Push</option><option value="end-game-push">End game push</option></select></label>
+            <fieldset class="records-segmented"><legend>Winning team</legend><label class="blue"><input type="radio" name="winner" value="blue" required><span>Blue</span></label><label class="orange"><input type="radio" name="winner" value="orange"><span>Orange</span></label></fieldset>
+            <fieldset class="records-segmented"><legend>Victory type</legend><label><input type="radio" name="winType" value="kills" required><span>Kills</span></label><label><input type="radio" name="winType" value="push"><span>Push</span></label><label><input type="radio" name="winType" value="end-game-push"><span>End game push</span></label></fieldset>
             <label>Match date<input id="recordGameDate" name="playedOn" type="date" required /></label>
             <label>Game of the day<input name="dayNumber" type="number" min="1" step="1" placeholder="Optional" aria-describedby="recordDayNumberHint" /><span id="recordDayNumberHint">1 = first, 2 = second, 3 = third</span></label>
           </div>
-          <div class="records-section-head records-players-head"><div><h3>Players &amp; champions</h3></div><div class="records-player-actions"><button class="btn btn-sm btn-ghost" id="copyLastLineup" type="button" hidden>Copy last lineup</button><button class="btn btn-sm btn-secondary" id="addRecordPlayer" type="button">+ Add one to each team</button></div></div>
+          <div class="records-section-head records-players-head"><div><h3>Players &amp; champions</h3></div>          <div class="records-player-actions"><button class="btn btn-sm btn-ghost" id="copyLastLineup" type="button" hidden>Copy last lineup</button></div></div>
           <datalist id="recordPlayerNames"></datalist>
-          <div id="recordPlayers"></div>
+                    <div id="recordRosterPicker" class="records-roster-picker" hidden><span id="recordRosterHint">Tap a name to fill the next empty player slot</span><div id="recordRosterChips" class="records-roster-chips" role="group" aria-labelledby="recordRosterHint"></div></div>
+                    <div id="recordPlayers" class="records-team-columns">
+                      <section class="records-team-column blue" data-team="blue" aria-labelledby="recordBlueTeamTitle"><h4 id="recordBlueTeamTitle">Blue team</h4><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="blue">+ Add Blue player</button></section>
+                      <section class="records-team-column orange" data-team="orange" aria-labelledby="recordOrangeTeamTitle"><h4 id="recordOrangeTeamTitle">Orange team</h4><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="orange">+ Add Orange player</button></section>
+                    </div>
           <button class="btn btn-primary records-save" type="submit">Save game</button>
         </form>
+                  <dialog id="championPicker" class="records-modal records-champion-picker" aria-labelledby="championPickerTitle">
+                    <div class="records-section-head"><h3 id="championPickerTitle">Choose a champion</h3><button class="btn btn-sm btn-ghost" id="closeChampionPicker" type="button" aria-label="Close champion picker">×</button></div>
+                    <input id="championSearch" type="search" placeholder="Search champions" aria-label="Search champions" autocomplete="off" />
+                    <div id="championGrid" class="records-champion-grid"></div>
+                  </dialog>
       </section>
       <p id="recordsStatus" class="records-status" role="status" aria-live="polite"></p>
     </main>
@@ -392,6 +401,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=2117902c8dcc"></script>
+  <script src="js/records.js?v=f0092b80dc6c"></script>
 </body>
 </html>
