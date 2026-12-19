@@ -132,6 +132,7 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
   await expect(page.locator('#recordsStatsList .records-stat summary strong')).toHaveText(['Alice', 'Bob', 'Carol']);
   const highlighted = page.locator('#recordsStatsList .records-stat--self');
+  await page.click('#toggleRecordsFilters');
   for (const sort of ['elo', 'winRate', 'wins', 'games', 'name']) {
     await page.getByLabel('Sort players').selectOption(sort);
     await expect(highlighted.locator('summary strong')).toHaveText(['Alice']);
@@ -264,7 +265,7 @@ test('editing the game of the day reorders history and Elo across lineups', asyn
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('#joinGroupForm button');
-  const dates = page.locator('#recordsHistoryResults time[datetime^="2026-06-04"]');
+  const dates = page.locator('#recordsHistoryResults .records-match time[datetime^="2026-06-04"]');
   await expect(dates).toHaveText([/2nd game of the day/, /1st game of the day/]);
   await page.click('#dashboardTab');
   const rating = page.locator('#recordsDashboardContent .records-rating strong');
@@ -510,6 +511,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(first.locator('#recordsBlueRate')).toHaveText('100%');
   await expect(first.locator('#recordsMostPlayedChampion')).toHaveText('Arien');
   await first.click('#historyTab');
+  await first.click('#toggleRecordsFilters');
   await first.fill('#historyPlayerFilter', 'missing');
   await expect(first.locator('#recordsHistory')).toContainText('No matching games');
   await first.click('#clearHistoryFilters');
@@ -562,6 +564,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await pickChampion(secondRows.nth(1), 'brogan');
   await second.click('button:has-text("Save game")');
   await expect(second.locator('#recordsStats')).toContainText('50%');
+  await second.click('#toggleRecordsFilters');
   await second.selectOption('#playerStatsSort', 'name');
   await expect(second.locator('#recordsStatsList .records-stat summary strong').first()).toHaveText('Alice');
   await second.click('#championsTab');
@@ -661,7 +664,10 @@ test('player dashboard derives group results and opens matches from history', as
   await expect(dashboard.locator('.records-summary-card strong')).toHaveText(['6', '4', '67%', '1 win']);
 
   await page.click('#historyTab');
+  await expect(page.locator('#historyPlayerFilter')).toBeHidden();
+  await page.click('#toggleRecordsFilters');
   await page.fill('#historyPlayerFilter', 'not found');
+  await expect(page.locator('#toggleRecordsFilters')).toHaveText('Filters (1)');
   await expect(page.locator('#recordsHistory')).toContainText('No matching games');
   await page.click('#dashboardTab');
   await dashboard.getByRole('button', { name: 'Load more' }).click();
@@ -1296,13 +1302,13 @@ test('match dates can be changed and history shows the weekday', async ({ page }
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('button:has-text("Open group")');
   await page.click('#historyTab');
-  await expect(page.locator('#recordsHistory time')).toContainText('Monday');
+  await expect(page.locator('#recordsHistory .records-day-heading')).toContainText('Monday');
   await page.getByRole('button', { name: 'Edit game' }).click();
   await expect(page.locator('#recordGameDate')).toHaveValue('2026-06-29');
   await page.fill('#recordGameDate', '2026-07-03');
   await page.click('button:has-text("Save game")');
-  await expect(page.locator('#recordsHistory time')).toContainText('Friday');
-  await expect(page.locator('#recordsHistory time')).toHaveAttribute('datetime', '2026-07-03T12:00:00.000Z');
+  await expect(page.locator('#recordsHistory .records-day-heading')).toContainText('Friday');
+  await expect(page.locator('#recordsHistory .records-day-heading time')).toHaveAttribute('datetime', '2026-07-03');
   expect(game.createdAt).toBe('2026-07-03T12:00:00.000Z');
 });
 
@@ -1960,4 +1966,98 @@ test('dashboard share link copies a token URL that opens only a read-only dashbo
   await page.reload();
   await expect(page.locator('#recordsDashboardContent')).toContainText('This shared dashboard is no longer available.');
   await expect(page.locator('.records-dashboard-filters')).toBeHidden();
+});
+
+test('history and stats share a season filter, group days, page results and filter by lineup', async ({ page }) => {
+  const seasonOne = Array.from({ length: 22 }, (_, index) => ({
+    id: 's1-' + (index + 1), season: 1, createdAt: `2026-05-${String(index + 1).padStart(2, '0')}T12:00:00.000Z`, winner: 'blue', winType: 'kills',
+    players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+  }));
+  const games = [
+    { id: 's2-b', season: 2, createdAt: '2026-06-10T12:00:00.000Z', dayNumber: 2, winner: 'orange', winType: 'push', players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Carol', champion: 'cutter', team: 'orange' },
+    ] },
+    { id: 's2-a', season: 2, createdAt: '2026-06-10T12:00:00.000Z', dayNumber: 1, winner: 'blue', winType: 'kills', players: [
+      { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Carol', champion: 'cutter', team: 'blue' },
+      { name: 'Bob', champion: 'bain', team: 'orange' }, { name: 'Dana', champion: 'brogan', team: 'orange' },
+    ] },
+    ...seasonOne,
+  ];
+  await page.route('**/api/groups**', route => {
+    if (new URL(route.request().url()).pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Alice'] } });
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 2, games } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+
+  await page.click('#historyTab');
+  await expect(page.locator('#recordsPeriodSeason')).toBeHidden();
+  await expect(page.locator('#historyTeamSizeFilter')).toBeHidden();
+  await expect(page.locator('#toggleRecordsFilters')).toHaveAttribute('aria-expanded', 'false');
+  await page.click('#toggleRecordsFilters');
+  await expect(page.locator('#recordsPeriodSeason')).toHaveValue('2');
+  await expect(page.locator('.records-day-heading')).toHaveText([/Wednesday.* · 2 games/]);
+  await page.selectOption('#historyTeamSizeFilter', '2');
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(1);
+  await page.selectOption('#historyTeamSizeFilter', '');
+  await expect(page.locator('#historyWithFilter')).toBeDisabled();
+  await page.locator('[data-game-id="s2-a"] [data-filter-player="Alice"]').click();
+  await expect(page.locator('#historyPlayerFilter')).toHaveValue('Alice');
+  await page.selectOption('#historyWithFilter', 'with:carol');
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveAttribute('data-game-id', 's2-a');
+  await page.selectOption('#historyWithFilter', 'against:carol');
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveAttribute('data-game-id', 's2-b');
+  await page.click('#clearHistoryFilters');
+  await page.locator('[data-game-id="s2-b"] [data-filter-champion="cutter"]').click();
+  await expect(page.locator('#historyChampionFilter')).toHaveValue('cutter');
+  await page.click('#clearHistoryFilters');
+
+  await page.selectOption('#recordsPeriodSeason', '1');
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(20);
+  await expect(page.locator('[data-game-id="s1-22"] .records-match-elo')).toHaveText([/^\+\d+$/, /^−\d+$/]);
+  await expect(page.locator('[data-game-id="s1-3"] .records-match-elo')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show more (2 left)' }).click();
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(22);
+
+  await page.click('#statsTab');
+  await expect(page.locator('#recordsStatsList summary strong')).toHaveText(['Alice', 'Bob']);
+  await page.selectOption('#recordsPeriodSeason', 'all');
+  await expect(page.locator('#toggleRecordsFilters')).toHaveText('Filters (1)');
+  await page.selectOption('#playerStatsSort', 'winRate');
+  await expect(page.locator('#recordsStatsList summary strong')).toHaveText(['Alice', 'Carol', 'Bob', 'Dana']);
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toHaveClass(/records-stat--low-sample/);
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('100%');
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' }).locator('.records-league')).toHaveText('Season 2 Placement 2/3');
+  await page.selectOption('#recordsPeriodSeason', '2');
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' }).locator('.records-league')).toHaveText('Placement 2/3');
+  await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' })).toContainText('1 wins / 2 games');
+  await page.locator('#recordsStatsList summary', { hasText: 'Carol' }).click();
+  await page.getByRole('button', { name: 'View dashboard →' }).click();
+  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('carol');
+  await expect(page.locator('#recordsPeriodFilters')).toBeHidden();
+
+  await page.click('#championsTab');
+  await expect(page.locator('#recordsChampionStatsList .records-champion-total', { hasText: 'Arien' })).toContainText('picked in 100% of games');
+  await expect(page.locator('#recordsChampionStatsList .records-champion-total', { hasText: 'Bain' })).toContainText('picked in 50% of games');
+  await expect(page.locator('.records-unplayed summary')).toHaveText('Never played (28)');
+  await page.check('#championRoleFilter input[value="Sniper"]');
+  await expect(page.locator('#toggleRecordsFilters')).toHaveText('Filters (1)');
+  await expect(page.locator('#recordsChampionStatsList .records-champion-total strong')).toHaveText(['Bain']);
+  await page.check('#championRoleFilter input[value="Pusher"]');
+  await expect(page.locator('[name=championRoleMatch][value=all]')).toBeChecked();
+  await expect(page.locator('#recordsChampionStatsList')).toContainText('No Pusher + Sniper champions played');
+  await page.check('[name=championRoleMatch][value=any]');
+  await expect(page.locator('#recordsChampionStatsList .records-champion-total')).toHaveCount(3);
+  await expect(page.locator('#recordsChampionStatsList .records-champion-total', { hasText: 'Cutter' })).toHaveCount(0);
+  await expect(page.locator('.records-role-chip.active')).toHaveCount(2);
+  await page.locator('.records-role-chip[data-role="Sniper"]').click();
+  await expect(page.locator('#championRoleFilter input[value="Sniper"]')).not.toBeChecked();
+  await expect(page.locator('#recordsChampionStatsList .records-champion-total strong')).toHaveText(['Arien', 'Brogan']);
+  await page.locator('.records-role-chip[data-role="Pusher"]').click();
+  await expect(page.locator('#championRoleFilter input:checked')).toHaveCount(0);
+  await expect(page.locator('#recordsChampionStatsList .records-champion-total')).toHaveCount(4);
 });

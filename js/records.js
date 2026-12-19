@@ -11,6 +11,11 @@ window.GoA = window.GoA || {};
   let dashboardSeason = null;
   let dashboardTeammateSort = 'games';
   let dashboardView = 'overview';
+  let periodSeasonChoice = null;
+  let activeRecordTab = 'home';
+  const historyPageSize = 20;
+  let historyLimit = historyPageSize;
+  let eloChanges = new Map();
   const dashboardViews = [['overview', 'Overview'], ['champions', 'Champions'], ['players', 'Players'], ['trends', 'Trends']];
   const dashboardAccents = { blue: '#60a5fa', teal: '#2dd4bf', violet: '#a78bfa', red: '#fb7185', gold: '#fbbf24' };
   const dashboardLineupSlots = [['main', 'Main'], ['backup', 'Backup'], ['learning', 'Learning']];
@@ -58,6 +63,9 @@ window.GoA = window.GoA || {};
     element('historyChampionFilter').value = '';
     element('historyWinTypeFilter').value = '';
     element('historyWinnerFilter').value = '';
+    element('historyTeamSizeFilter').value = '';
+    element('historyWithFilter').value = '';
+    historyLimit = historyPageSize;
   }
 
   async function openGroup(code, playerName, spectator = false) {
@@ -97,6 +105,7 @@ window.GoA = window.GoA || {};
         resetHistoryFilters();
         dashboardPlayer = null;
         dashboardSeason = null;
+        periodSeasonChoice = null;
       }
       group = { ...loaded, playerNames: loaded.playerNames || [], creatorToken: token, spectator, isCreator: !spectator && loaded.isCreator };
       try { localStorage.setItem('goa_record_group', group.code); } catch (error) {}
@@ -141,18 +150,27 @@ window.GoA = window.GoA || {};
     return number + suffix + ' game of the day';
   }
 
-  function matchCard(game, idAttribute = 'data-game-id') {
+  function matchPlayer(game, player) {
+    const change = eloChanges.get(game.id)?.get(playerKey(player.name));
+    return '<span class="records-match-player"><img src="' + escape(GoA.charIconPath(player.champion)) + '" alt=""><span>' +
+      '<button type="button" class="records-match-link" data-filter-player="' + escape(player.name) + '" title="Show games with ' + escape(player.name) + '">' + escape(player.name) + '</button>' +
+      (change == null ? '' : ' <span class="records-match-elo ' + (change > 0 ? 'up' : 'down') + '" title="Elo change">' + signed(change) + '</span>') +
+      '<small><button type="button" class="records-match-link" data-filter-champion="' + escape(player.champion) + '" title="Show games with ' + escape(championName(player.champion)) + '">' + escape(championName(player.champion)) + '</button></small></span></span>';
+  }
+
+  function matchCard(game, idAttribute = 'data-game-id', groupedByDay = false) {
     const teams = ['blue', 'orange'].map(team => {
       const isWinner = game.winner === team;
       return '<div class="records-match-team ' + team + (isWinner ? ' winner' : '') + '"><strong>' + (team === 'blue' ? 'Blue' : 'Orange') +
         (isWinner ? '<span class="records-match-winner">Winner</span>' : '') + '</strong><div>' +
-        game.players.filter(player => player.team === team).map(player => '<span class="records-match-player"><img src="' + escape(GoA.charIconPath(player.champion)) + '" alt=""><span>' + escape(player.name) + '<small>' + escape(championName(player.champion)) + '</small></span></span>').join('') +
+        game.players.filter(player => player.team === team).map(player => matchPlayer(game, player)).join('') +
         '</div></div>';
     }).join('');
     const date = new Date(game.createdAt);
     const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-    const dateText = dateLabel + (game.dayNumber == null ? '' : ' · ' + dayGameLabel(game.dayNumber));
-    return '<article class="records-match" ' + idAttribute + '="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span><time datetime="' + escape(game.createdAt) + '">' + escape(dateText) + '</time>' + (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div>') + '</div><div class="records-match-teams">' + teams + '</div></article>';
+    const dayLabel = game.dayNumber == null ? '' : dayGameLabel(game.dayNumber);
+    const dateText = groupedByDay ? dayLabel : dateLabel + (dayLabel ? ' · ' + dayLabel : '');
+    return '<article class="records-match" ' + idAttribute + '="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span>' + (dateText ? '<time datetime="' + escape(game.createdAt) + '">' + escape(dateText) + '</time>' : '') + (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div>') + '</div><div class="records-match-teams">' + teams + '</div></article>';
   }
 
   function renderHomeRecent(games) {
@@ -161,32 +179,95 @@ window.GoA = window.GoA || {};
       : '<div class="records-empty"><h3>No games recorded yet</h3><p>Your group\'s latest matches will appear here.</p></div>';
   }
 
+  function historyFilterValues() {
+    const playerQuery = element('historyPlayerFilter').value.trim().toLowerCase();
+    const withFilter = playerQuery ? element('historyWithFilter').value : '';
+    return {
+      playerQuery, withFilter,
+      champion: element('historyChampionFilter').value,
+      teamSize: element('historyTeamSizeFilter').value,
+      winType: element('historyWinTypeFilter').value,
+      winner: element('historyWinnerFilter').value,
+    };
+  }
+
+  const teamSize = game => Math.max(...['blue', 'orange'].map(team => game.players.filter(player => player.team === team).length));
+
+  function matchesHistoryFilters(game, filters) {
+    if (filters.champion && !game.players.some(player => player.champion === filters.champion)) return false;
+    if (filters.winType && game.winType !== filters.winType) return false;
+    if (filters.winner && game.winner !== filters.winner) return false;
+    if (filters.teamSize && Math.min(teamSize(game), 3) !== Number(filters.teamSize)) return false;
+    if (!filters.playerQuery) return true;
+    const matching = game.players.filter(player => player.name.toLowerCase().includes(filters.playerQuery));
+    if (!filters.withFilter) return matching.length > 0;
+    const [relation, otherKey] = filters.withFilter.split(':');
+    const other = game.players.find(player => playerKey(player.name) === otherKey);
+    return !!other && matching.some(player => playerKey(player.name) !== otherKey && (player.team === other.team) === (relation === 'with'));
+  }
+
+  function renderHistoryWithOptions() {
+    const select = element('historyWithFilter');
+    const previous = select.value;
+    const names = new Map();
+    group.games.forEach(game => game.players.forEach(player => {
+      const key = playerKey(player.name);
+      if (!names.has(key)) names.set(key, player.name);
+    }));
+    const sorted = Array.from(names.entries()).sort((first, second) => first[1].localeCompare(second[1]));
+    select.innerHTML = '<option value="">Anyone</option>' + [['with', 'Teammate', 'With '], ['against', 'Opponent', 'Against ']].map(([relation, label, prefix]) =>
+      '<optgroup label="' + label + '">' + sorted.map(([key, name]) => '<option value="' + relation + ':' + escape(key) + '">' + escape(prefix + name) + '</option>').join('') + '</optgroup>').join('');
+    select.value = Array.from(select.options).some(option => option.value === previous) ? previous : '';
+    select.disabled = !element('historyPlayerFilter').value.trim();
+  }
+
   function renderHistory() {
     if (!group) return;
     const results = element('recordsHistoryResults');
-    const games = group.games.slice().sort(newestFirst);
-    renderHomeRecent(games);
-    const playerQuery = element('historyPlayerFilter').value.trim().toLowerCase();
-    const championFilter = element('historyChampionFilter').value;
-    const winTypeFilter = element('historyWinTypeFilter').value;
-    const winnerFilter = element('historyWinnerFilter').value;
-    const filtersActive = !!(playerQuery || championFilter || winTypeFilter || winnerFilter);
-    element('clearHistoryFilters').disabled = !filtersActive;
-    element('recordsHistory').querySelector('.records-history-filters').hidden = !games.length;
-    if (!games.length) {
+    renderHomeRecent(group.games.slice().sort(newestFirst));
+    renderHistoryWithOptions();
+    const filters = historyFilterValues();
+    const activeCount = ['playerQuery', 'withFilter', 'champion', 'teamSize', 'winType', 'winner'].filter(key => filters[key]).length;
+    element('clearHistoryFilters').disabled = !activeCount;
+    element('historyFilters').hidden = !group.games.length;
+    updateFiltersToggle();
+    if (!group.games.length) {
       results.innerHTML = '<div class="records-empty"><h3>No games recorded yet</h3><p>Your group\'s matches will appear here.</p></div>';
       return;
     }
-    const filteredGames = games.filter(game =>
-      (!playerQuery || game.players.some(player => player.name.toLowerCase().includes(playerQuery))) &&
-      (!championFilter || game.players.some(player => player.champion === championFilter)) &&
-      (!winTypeFilter || game.winType === winTypeFilter) &&
-      (!winnerFilter || game.winner === winnerFilter));
+    const games = periodGames();
+    if (!games.length) {
+      results.innerHTML = '<div class="records-empty"><h3>No games in this period</h3><p>Try another season or time range.</p></div>';
+      return;
+    }
+    const filteredGames = games.filter(game => matchesHistoryFilters(game, filters));
     if (!filteredGames.length) {
       results.innerHTML = '<div class="records-empty"><h3>No matching games</h3><p>Try changing or clearing the filters.</p></div>';
       return;
     }
-    results.innerHTML = '<div class="records-list-heading"><span>RECENT MATCHES</span><span class="records-count">Showing ' + filteredGames.length + ' of ' + games.length + '</span></div>' + filteredGames.map(game => matchCard(game)).join('');
+    const shown = filteredGames.slice(0, historyLimit);
+    const dayCounts = new Map();
+    filteredGames.forEach(game => {
+      const day = gameDateValue(game.createdAt);
+      dayCounts.set(day, (dayCounts.get(day) || 0) + 1);
+    });
+    let html = '<div class="records-list-heading"><span>RECENT MATCHES</span><span class="records-count">Showing ' + shown.length + ' of ' + filteredGames.length + '</span></div>';
+    let currentDay = null;
+    shown.forEach(game => {
+      const day = gameDateValue(game.createdAt);
+      if (day !== currentDay) {
+        if (currentDay) html += '</section>';
+        currentDay = day;
+        const label = new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+        html += '<section class="records-history-day"><h3 class="records-day-heading"><time datetime="' + day + '">' + escape(label) + '</time> · ' + gameCount(dayCounts.get(day)) + '</h3>';
+      }
+      html += matchCard(game, 'data-game-id', true);
+    });
+    html += '</section>';
+    if (filteredGames.length > shown.length) {
+      html += '<button type="button" class="btn btn-sm btn-secondary records-show-more" data-show-more-history>Show more (' + (filteredGames.length - shown.length) + ' left)</button>';
+    }
+    results.innerHTML = html;
   }
 
   const playerKey = name => name.replace(/\s+/g, '').toLowerCase();
@@ -339,14 +420,52 @@ window.GoA = window.GoA || {};
         heatCell(row.losses, max, 'loss') + '</tr>').join('') + '</tbody></table>';
   }
 
-  function dashboardGames(games) {
-    const range = element('dashboardRange').value;
+  function rangeGames(games, range) {
     if (range === 'recent') return games.slice(0, 10);
     if (range === 'month') {
       const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
       return games.filter(game => Date.parse(game.createdAt) >= cutoff);
     }
     return games;
+  }
+
+  const dashboardGames = games => rangeGames(games, element('dashboardRange').value);
+
+  function periodSeason() {
+    const activeSeason = currentSeason();
+    if (periodSeasonChoice !== 'all' && periodSeasonChoice >= activeSeason) periodSeasonChoice = null;
+    return periodSeasonChoice ?? activeSeason;
+  }
+
+  function renderPeriodFilters() {
+    const activeSeason = currentSeason();
+    const select = element('recordsPeriodSeason');
+    select.innerHTML = Array.from({ length: activeSeason }, (_, index) => {
+      const number = activeSeason - index;
+      return '<option value="' + number + '">Season ' + number + (index === 0 ? ' (current)' : '') + '</option>';
+    }).join('') + '<option value="all">All seasons</option>';
+    select.value = String(periodSeason());
+  }
+
+  function selectedRoles() {
+    return Array.from(element('championRoleFilter').querySelectorAll('input:checked'), input => input.value);
+  }
+
+  function updateFiltersToggle() {
+    if (!group) return;
+    let count = (periodSeason() !== currentSeason() ? 1 : 0) + (element('recordsPeriodRange').value !== 'all' ? 1 : 0);
+    if (activeRecordTab === 'history') {
+      const filters = historyFilterValues();
+      count += ['playerQuery', 'withFilter', 'champion', 'teamSize', 'winType', 'winner'].filter(key => filters[key]).length;
+    }
+    if (activeRecordTab === 'champions' && selectedRoles().length) count++;
+    element('toggleRecordsFilters').textContent = 'Filters' + (count ? ' (' + count + ')' : '');
+  }
+
+  function periodGames() {
+    const season = periodSeason();
+    const games = season === 'all' ? group.games.slice() : seasonGames(season);
+    return rangeGames(games.sort(newestFirst), element('recordsPeriodRange').value);
   }
 
   function dashboardSection(title, body, className) {
@@ -586,9 +705,22 @@ window.GoA = window.GoA || {};
     }
     if (sortBy === 'wins') return second.stats.wins - first.stats.wins || second.stats.games - first.stats.games || nameOrder;
     if (sortBy === 'games') return second.stats.games - first.stats.games || second.stats.wins - first.stats.wins || nameOrder;
-    return second.stats.wins / second.stats.games - first.stats.wins / first.stats.games ||
+    return wilsonLowerBound(second.stats.wins, second.stats.games) - wilsonLowerBound(first.stats.wins, first.stats.games) ||
+      second.stats.wins / second.stats.games - first.stats.wins / first.stats.games ||
       second.stats.games - first.stats.games || nameOrder;
   }
+
+  // Lower bound of the 95% Wilson score interval: ranks 7/10 above 1/1.
+  function wilsonLowerBound(wins, games) {
+    if (!games) return 0;
+    const z = 1.96;
+    const rate = wins / games;
+    return (rate + z * z / (2 * games) - z * Math.sqrt((rate * (1 - rate) + z * z / (4 * games)) / games)) / (1 + z * z / games);
+  }
+
+  const lowSampleGames = 3;
+  const sampleClass = games => games < lowSampleGames ? ' records-stat--low-sample' : '';
+  const sampleTitle = games => games < lowSampleGames ? ' title="Fewer than ' + lowSampleGames + ' games — win rate is not reliable yet"' : '';
 
   function renderGroup() {
     element('recordsSeason').textContent = 'Season ' + currentSeason();
@@ -608,9 +740,17 @@ window.GoA = window.GoA || {};
     element('addGroupPlayerForm').hidden = !!group.spectator;
     element('importGroupBackupControls').hidden = !!group.spectator;
     const ratings = calculateRatings(seasonGames(currentSeason()));
+    eloChanges = new Map();
+    new Set(group.games.map(game => game.season ?? 1)).forEach(season => {
+      calculateRatings(seasonGames(season)).forEach((rating, key) => rating.history.forEach(entry => {
+        if (entry.change === null) return;
+        if (!eloChanges.has(entry.id)) eloChanges.set(entry.id, new Map());
+        eloChanges.get(entry.id).set(key, entry.change);
+      }));
+    });
+    renderPeriodFilters();
     renderHistory();
     renderDashboard(ratings);
-    const players = new Map();
     const champions = new Map();
     const rosterNames = new Map();
     (Array.isArray(group.playerNames) ? group.playerNames : []).forEach(name => {
@@ -621,19 +761,7 @@ window.GoA = window.GoA || {};
     group.games.forEach(game => game.players.forEach(player => {
       const key = playerKey(player.name);
       if (!rosterNames.has(key)) rosterNames.set(key, player.name.trim());
-      if (!players.has(key)) players.set(key, { name: player.name, games: 0, wins: 0, champions: new Map() });
-      const stats = players.get(key);
-      const won = player.team === game.winner;
-      if (!champions.has(player.champion)) champions.set(player.champion, { games: 0, wins: 0 });
-      const championTotal = champions.get(player.champion);
-      championTotal.games++;
-      if (won) championTotal.wins++;
-      stats.games++;
-      if (won) stats.wins++;
-      if (!stats.champions.has(player.champion)) stats.champions.set(player.champion, { games: 0, wins: 0 });
-      const champion = stats.champions.get(player.champion);
-      champion.games++;
-      if (won) champion.wins++;
+      champions.set(player.champion, (champions.get(player.champion) || 0) + 1);
     }));
     const totalGames = group.games.length;
     const blueWins = group.games.filter(game => game.winner === 'blue').length;
@@ -644,9 +772,9 @@ window.GoA = window.GoA || {};
     element('recordsOrangeRate').textContent = totalGames ? Math.round(orangeWins / totalGames * 100) + '%' : '—';
     element('recordsOrangeWins').textContent = orangeWins + (orangeWins === 1 ? ' win' : ' wins') + ' / ' + totalGames;
     const mostPlayed = Array.from(champions.entries()).sort((first, second) =>
-      second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0])))[0];
+      second[1] - first[1] || championName(first[0]).localeCompare(championName(second[0])))[0];
     element('recordsMostPlayedChampion').textContent = mostPlayed ? championName(mostPlayed[0]) : 'No games yet';
-    element('recordsMostPlayedCount').textContent = mostPlayed ? mostPlayed[1].games + (mostPlayed[1].games === 1 ? ' game' : ' games') : '';
+    element('recordsMostPlayedCount').textContent = mostPlayed ? gameCount(mostPlayed[1]) : '';
 
     const sortedRoster = Array.from(rosterNames.values()).sort((first, second) => first.localeCompare(second));
     const groupRosterNames = Array.from(new Map((Array.isArray(group.playerNames) ? group.playerNames : [])
@@ -661,21 +789,77 @@ window.GoA = window.GoA || {};
       }).join('')
       : '<li class="records-roster-empty">No names added to this group yet.</li>';
     element('recordPlayerNames').innerHTML = sortedRoster.map(name => '<option value="' + escape(name) + '"></option>').join('');
-    const percentage = (wins, games) => Math.round(wins / games * 100) + '%';
-    const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player, rating: ratings.get(playerKey(player.name)) || startingRating() }));
+    renderStats(ratings);
+  }
+
+  function renderStats(currentRatings) {
+    const season = periodSeason();
+    // Elo resets each season, so "All seasons" shows the current season's rating, labelled as such.
+    const ratingSeason = season === 'all' ? currentSeason() : season;
+    const ratings = season === 'all' ? currentRatings : calculateRatings(seasonGames(season));
+    const games = periodGames();
+    const players = new Map();
+    const champions = new Map();
+    games.forEach(game => game.players.forEach(player => {
+      const key = playerKey(player.name);
+      if (!players.has(key)) players.set(key, { key, name: player.name, games: 0, wins: 0, champions: new Map() });
+      const stats = players.get(key);
+      const won = player.team === game.winner;
+      if (!champions.has(player.champion)) champions.set(player.champion, { games: 0, wins: 0 });
+      const championTotal = champions.get(player.champion);
+      championTotal.games++;
+      if (won) championTotal.wins++;
+      stats.games++;
+      if (won) stats.wins++;
+      if (!stats.champions.has(player.champion)) stats.champions.set(player.champion, { games: 0, wins: 0 });
+      const champion = stats.champions.get(player.champion);
+      champion.games++;
+      if (won) champion.wins++;
+    }));
+    const emptyText = group.games.length ? 'No games in this period. Try another season or time range.' : 'Record a game to see standings.';
+    const percentage = (wins, total) => Math.round(wins / total * 100) + '%';
+    const record = (wins, total) => winCount(wins) + ' / ' + gameCount(total);
+    const playerStandings = Array.from(players.values()).map(player => ({ ...player, stats: player, rating: ratings.get(player.key) || startingRating() }));
     playerStandings.sort((first, second) => compareStandings(first, second, element('playerStatsSort').value));
     const ownPlayer = playerKey(GoA.getPlayerName());
     element('recordsStatsList').innerHTML = playerStandings.length ? '<div class="records-list-heading"><span>PLAYER STANDINGS</span><span>WIN RATE</span></div>' + playerStandings.map(player => {
       const league = leagueFor(player.rating);
-      const label = isPlaced(player.rating) ? leagueName(league) : ratingLabel(player.rating);
-      const isOwnPlayer = ownPlayer && playerKey(player.name) === ownPlayer;
-      return '<details class="records-stat' + (isOwnPlayer ? ' records-stat--self' : '') + '"><summary><span class="records-stat-player">' + leagueBadge(league, true) +
+      const label = (season === 'all' ? 'Season ' + ratingSeason + ' ' : '') + (isPlaced(player.rating) ? leagueName(league) : ratingLabel(player.rating));
+      const isOwnPlayer = ownPlayer && player.key === ownPlayer;
+      return '<details class="records-stat' + (isOwnPlayer ? ' records-stat--self' : '') + sampleClass(player.games) + '"><summary' + sampleTitle(player.games) + '><span class="records-stat-player">' + leagueBadge(league, true) +
         '<span><strong>' + escape(player.name) + '</strong>' + (isOwnPlayer ? ' <span class="records-stat-self-label">You</span>' : '') +
-        '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') + '</div></details>';
-    }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>Record a game to see standings.</p></div>';
-    const championStandings = Array.from(champions.entries()).map(([id, stats]) => ({ name: championName(id), id, stats }));
+        '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') +
+        '<button type="button" class="btn btn-sm btn-ghost records-view-dashboard" data-view-dashboard="' + escape(player.key) + '">View dashboard →</button></div></details>';
+    }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>' + emptyText + '</p></div>';
+
+    const roles = selectedRoles();
+    const matchAll = element('championStatsControls').querySelector('[name=championRoleMatch]:checked').value === 'all';
+    const hasRole = id => {
+      const championRoles = GoA.charData(id)?.roles || [];
+      return !roles.length || (matchAll ? roles.every(name => championRoles.includes(name)) : roles.some(name => championRoles.includes(name)));
+    };
+    const roleTotals = new Map();
+    champions.forEach((stats, id) => (GoA.charData(id)?.roles || []).forEach(name => {
+      if (!roleTotals.has(name)) roleTotals.set(name, { games: 0, wins: 0 });
+      roleTotals.get(name).games += stats.games;
+      roleTotals.get(name).wins += stats.wins;
+    }));
+    const roleSummary = roleTotals.size ? '<div class="records-role-summary" aria-label="Win rate by role">' + Array.from(roleTotals.entries())
+      .sort((first, second) => second[1].games - first[1].games || first[0].localeCompare(second[0]))
+      .map(([name, stats]) => '<button type="button" class="records-role-chip' + (roles.includes(name) ? ' active' : '') + '" data-role="' + escape(name) + '" aria-pressed="' + roles.includes(name) + '" title="' + escape(record(stats.wins, stats.games)) + '">' +
+        escape(name) + ' <b>' + percentage(stats.wins, stats.games) + '</b></button>').join('') + '</div>' : '';
+    const championStandings = Array.from(champions.entries()).filter(([id]) => hasRole(id)).map(([id, stats]) => ({ name: championName(id), id, stats }));
     championStandings.sort((first, second) => compareStandings(first, second, element('championStatsSort').value));
-    element('recordsChampionStatsList').innerHTML = championStandings.length ? '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div>' + championStandings.map(champion => '<div class="records-stat records-champion-total"><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + champion.stats.wins + ' ' + (champion.stats.wins === 1 ? 'win' : 'wins') + ' / ' + champion.stats.games + ' ' + (champion.stats.games === 1 ? 'game' : 'games') + '</small></span><b>' + percentage(champion.stats.wins, champion.stats.games) + '</b></div>').join('') : '<div class="records-empty"><h3>No champion stats yet</h3><p>Record a game to see standings.</p></div>';
+    const unplayed = GoA.CHARACTERS.filter(champion => !champions.has(champion.id) && hasRole(champion.id))
+      .sort((first, second) => first.name.localeCompare(second.name));
+    const unplayedSection = games.length && unplayed.length ? '<details class="records-unplayed"><summary>Never played (' + unplayed.length + ')</summary><div class="records-unplayed-grid">' +
+      unplayed.map(champion => '<span><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt="">' + escape(champion.name) + '</span>').join('') + '</div></details>' : '';
+    element('recordsChampionStatsList').innerHTML = championStandings.length
+      ? roleSummary + '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div><div class="records-champion-standings">' + championStandings.map(champion =>
+        '<div class="records-stat records-champion-total' + sampleClass(champion.stats.games) + '"' + sampleTitle(champion.stats.games) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + record(champion.stats.wins, champion.stats.games) +
+        ' · picked in ' + percentage(champion.stats.games, games.length) + ' of games</small><em class="records-champion-tile-games">' + gameCount(champion.stats.games) + '</em></span><b>' + percentage(champion.stats.wins, champion.stats.games) + '</b></div>').join('') + '</div>' + unplayedSection
+      : (roles.length && games.length ? roleSummary + '<div class="records-empty"><h3>No ' + escape(roles.join(matchAll ? ' + ' : ' or ')) + ' champions played</h3><p>Try other roles.</p></div>' + unplayedSection
+        : '<div class="records-empty"><h3>No champion stats yet</h3><p>' + emptyText + '</p></div>');
   }
 
   const maxRecordPlayers = 10;
@@ -1032,6 +1216,9 @@ window.GoA = window.GoA || {};
   const recordTabs = { home: 'recordsHomePanel', history: 'recordsHistory', dashboard: 'recordsDashboard', stats: 'recordsStats', champions: 'recordsChampionStats' };
   function showRecordTab(tab) {
     Object.keys(recordTabs).forEach(name => { element(name + 'Tab').setAttribute('aria-selected', String(name === tab)); element(recordTabs[name]).hidden = name !== tab; });
+    element('recordsPeriodFilters').hidden = !['history', 'stats', 'champions'].includes(tab);
+    activeRecordTab = tab;
+    updateFiltersToggle();
   }
   Object.keys(recordTabs).forEach(tab => element(tab + 'Tab').addEventListener('click', () => showRecordTab(tab)));
   element('dashboardPlayer').addEventListener('change', event => { dashboardPlayer = event.target.value; renderDashboard(); });
@@ -1145,6 +1332,14 @@ window.GoA = window.GoA || {};
     const button = event.target.closest('[data-dashboard-game]');
     if (!button) return;
     resetHistoryFilters();
+    const game = group.games.find(item => item.id === button.dataset.dashboardGame);
+    if (game && !periodGames().includes(game)) {
+      periodSeasonChoice = (game.season ?? 1) === currentSeason() ? null : game.season ?? 1;
+      element('recordsPeriodRange').value = 'all';
+      renderGroup();
+    }
+    const index = periodGames().indexOf(game);
+    if (index >= historyLimit) historyLimit = Math.ceil((index + 1) / historyPageSize) * historyPageSize;
     renderHistory();
     showRecordTab('history');
     const match = Array.from(element('recordsHistoryResults').querySelectorAll('[data-game-id]'))
@@ -1164,9 +1359,58 @@ window.GoA = window.GoA || {};
     element('dashboardView-' + view).focus();
   });
   element('historyChampionFilter').innerHTML += GoA.CHARACTERS.map(champion => '<option value="' + escape(champion.id) + '">' + escape(champion.name) + '</option>').join('');
-  element('historyPlayerFilter').addEventListener('input', renderHistory);
-  ['historyChampionFilter', 'historyWinTypeFilter', 'historyWinnerFilter'].forEach(id => element(id).addEventListener('change', renderHistory));
+  element('championRoleFilter').innerHTML += Array.from(new Set(GoA.CHARACTERS.flatMap(champion => champion.roles || []))).sort()
+    .map(role => '<label><input type="checkbox" name="championRole" value="' + escape(role) + '">' + escape(role) + '</label>').join('');
+  const refilterHistory = () => { historyLimit = historyPageSize; renderHistory(); };
+  element('historyPlayerFilter').addEventListener('input', refilterHistory);
+  ['historyWithFilter', 'historyChampionFilter', 'historyTeamSizeFilter', 'historyWinTypeFilter', 'historyWinnerFilter'].forEach(id => element(id).addEventListener('change', refilterHistory));
   element('clearHistoryFilters').addEventListener('click', () => { resetHistoryFilters(); renderHistory(); });
+  element('toggleRecordsFilters').addEventListener('click', event => {
+    const open = element('recordsGroup').classList.toggle('records-filters-open');
+    event.currentTarget.setAttribute('aria-expanded', String(open));
+  });
+  element('recordsPeriodSeason').addEventListener('change', event => {
+    periodSeasonChoice = event.target.value === 'all' ? 'all' : Number(event.target.value);
+    historyLimit = historyPageSize;
+    renderGroup();
+  });
+  element('recordsPeriodRange').addEventListener('change', () => { historyLimit = historyPageSize; renderGroup(); });
+  function filterHistoryBy(button) {
+    resetHistoryFilters();
+    if (button.dataset.filterPlayer) element('historyPlayerFilter').value = button.dataset.filterPlayer;
+    else element('historyChampionFilter').value = button.dataset.filterChampion;
+    renderHistory();
+    showRecordTab('history');
+  }
+  element('recordsHistoryResults').addEventListener('click', event => {
+    if (event.target.closest('[data-show-more-history]')) {
+      historyLimit += historyPageSize;
+      renderHistory();
+      return;
+    }
+    const filter = event.target.closest('[data-filter-player], [data-filter-champion]');
+    if (!filter) return;
+    if (filter.dataset.filterPlayer) element('historyPlayerFilter').value = filter.dataset.filterPlayer;
+    else element('historyChampionFilter').value = filter.dataset.filterChampion;
+    refilterHistory();
+  });
+  element('recordsStatsList').addEventListener('click', event => {
+    const button = event.target.closest('[data-view-dashboard]');
+    if (!button) return;
+    dashboardPlayer = button.dataset.viewDashboard;
+    if (typeof periodSeasonChoice === 'number') dashboardSeason = periodSeasonChoice;
+    renderDashboard();
+    showRecordTab('dashboard');
+  });
+  element('championRoleFilter').addEventListener('change', renderGroup);
+  element('championStatsControls').querySelectorAll('[name=championRoleMatch]').forEach(input => input.addEventListener('change', renderGroup));
+  element('recordsChampionStatsList').addEventListener('click', event => {
+    const chip = event.target.closest('[data-role]');
+    if (!chip) return;
+    const checkbox = element('championRoleFilter').querySelector('input[value="' + CSS.escape(chip.dataset.role) + '"]');
+    if (checkbox) checkbox.checked = !checkbox.checked;
+    renderGroup();
+  });
   element('playerStatsSort').addEventListener('change', renderGroup);
   element('championStatsSort').addEventListener('change', renderGroup);
   let editingDay = null;
@@ -1223,6 +1467,8 @@ window.GoA = window.GoA || {};
   element('recordsHistory').addEventListener('click', editFromMatchCard);
   element('recordsHomePanel').addEventListener('click', event => {
     if (event.target.closest('[data-view-history]')) { resetHistoryFilters(); renderHistory(); showRecordTab('history'); return; }
+    const filter = event.target.closest('[data-filter-player], [data-filter-champion]');
+    if (filter) { filterHistoryBy(filter); return; }
     editFromMatchCard(event);
   });
   element('cancelGame').addEventListener('click', () => selectView('group'));

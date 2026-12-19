@@ -146,7 +146,7 @@ input  { font-family: inherit; outline: none; }
 .records-view-all { min-height: 36px; padding: 0; background: none; color: var(--crystal); font-size: 12px; font-weight: 700; }
 .records-view-all:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-dashboard-controls { margin: 20px 0; max-width: 320px; }
-.records-dashboard-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; max-width: 640px; }
+.records-dashboard-filters, .records-period-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; max-width: 640px; }
 .records-dashboard-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-dashboard-share { align-self: end; min-height: 40px; }
 /* Shared read-only dashboard links show nothing but the selected player's dashboard. */
@@ -252,12 +252,47 @@ input  { font-family: inherit; outline: none; }
 .records-heat-loss { --heat-color: var(--orange-lt); }
 .records-matchup-heatmap th:first-child { width: 50%; text-align: left; }
 .records-match:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
-.records-history-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin: 20px 0; }
-.records-history-filters label, .records-standings-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.records-history-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; align-items: end; margin: 20px 0; }
+.records-period-filters { margin-top: 20px; }
+.records-period-fields { margin-top: 12px; }
+#recordsGroup:not(.records-filters-open) .records-collapsible-filters { display: none; }
+.records-history-filters select:disabled { opacity: .55; }
+.records-history-day + .records-history-day { margin-top: 20px; }
+.records-day-heading { margin: 0 0 10px; color: var(--scroll-lt); font-size: 13px; font-weight: 700; }
+.records-day-heading time { color: var(--text); }
+.records-match-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.records-match-link:hover, .records-match-link:focus-visible { text-decoration: underline; color: var(--crystal-lt); }
+.records-match-elo { font-size: 11px; font-weight: 700; }
+.records-match-elo.up { color: #6ee7a0; }
+.records-match-elo.down { color: #fb7185; }
+.records-show-more { display: block; width: 100%; min-height: 44px; margin-top: 8px; }
+.records-view-dashboard { margin-top: 8px; }
+.records-stat--low-sample > summary b, .records-champion-total.records-stat--low-sample b { color: var(--muted); }
+.records-stat--low-sample > summary b::after, .records-champion-total.records-stat--low-sample b::after { content: '*'; }
+.records-role-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.records-role-chip { padding: 6px 10px; border: 1px solid var(--line-warm); border-radius: 999px; background: rgba(30,25,18,.65); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.records-role-chip b { color: var(--crystal-lt); }
+.records-role-chip.active { border-color: var(--crystal); background: rgba(68,196,236,.15); }
+.records-champion-tile-games { display: none; }
+.records-unplayed { margin-top: 20px; border-top: 1px solid var(--line-warm); padding-top: 12px; }
+.records-unplayed summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 700; }
+.records-unplayed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+.records-unplayed-grid span { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.records-unplayed-grid img { width: 32px; height: 32px; object-fit: cover; border-radius: 4px; filter: grayscale(.7); opacity: .8; }
+.records-history-filters label, .records-standings-controls label, .records-period-filters label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-history-filters input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font: inherit; font-size: 14px; }
 .records-history-filters button { min-height: 46px; }
-.records-standings-controls { display: flex; justify-content: flex-end; margin-top: 16px; }
+.records-standings-controls { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
 .records-standings-controls label { min-width: 180px; }
+.records-standings-controls { flex-wrap: wrap; align-items: flex-end; }
+.records-role-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; flex: 1 1 260px; }
+.records-role-filter legend { margin-bottom: 6px; padding: 0; color: var(--muted); font-size: 12px; font-weight: 700; }
+.records-standings-controls .records-role-filter label { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; min-width: 0; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-warm); border-radius: 999px; background: rgba(30,25,18,.65); color: var(--text); cursor: pointer; }
+.records-role-filter input { width: auto; min-height: 0; margin: 0; accent-color: var(--crystal); }
+.records-standings-controls .records-role-filter label:has(input:checked) { border-color: var(--crystal); background: rgba(68,196,236,.15); }
+.records-role-filter label:focus-within { outline: 2px solid var(--crystal); outline-offset: 2px; }
+.records-role-match { flex: 0 0 220px; }
+.records-standings-controls .records-role-match label { display: block; min-width: 0; }
 .records-list-heading .records-count { font-weight: 400; }
 .records-list-heading { margin: 28px 0 12px; color: var(--muted); font-size: 11px; font-weight: 800; }
 .records-match { border: 1px solid var(--line-warm); border-radius: 6px; margin-bottom: 12px; background: rgba(30,25,18,.65); overflow: hidden; }
@@ -305,7 +340,7 @@ input  { font-family: inherit; outline: none; }
 .records-segmented { grid-column: span 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .records-segmented legend { padding: 0 0 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .records-segmented label { position: relative; display: block; }
-.records-result-fields .records-segmented input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.records-result-fields .records-segmented input, .records-role-match input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
 .records-segmented span { box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 46px; padding: 6px; border: 1px solid rgba(200,160,40,.25); border-radius: 6px; background: #1e1912; color: var(--text); font-size: 14px; font-weight: 600; text-align: center; }
 .records-segmented input:checked + span { border-color: var(--scroll-lt); background: rgba(200,160,40,.16); color: var(--scroll-lt); }
 .records-segmented .blue input:checked + span { border-color: var(--blue-lt); background: var(--blue-bg); color: var(--blue-lt); }
@@ -389,6 +424,16 @@ input  { font-family: inherit; outline: none; }
   .records-summary-card { padding: 12px; }
   .records-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-history-filters button { grid-column: 1 / -1; }
+  .records-history-filters { margin-top: 12px; }
+  .records-standings-controls { flex-wrap: wrap; }
+  .records-standings-controls label { flex: 1 1 140px; min-width: 0; }
+  .records-champion-standings { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  .records-champion-standings .records-champion-total { position: relative; flex-direction: column; gap: 4px; padding: 10px 4px; border: 1px solid var(--line-warm); border-radius: 6px; text-align: center; }
+  .records-champion-standings .records-champion-total img { width: 48px; height: 48px; }
+  .records-champion-standings .records-champion-total strong { font-size: 12px; }
+  .records-champion-standings .records-champion-total small { display: none; }
+  .records-champion-standings .records-champion-tile-games { display: block; color: var(--muted); font-size: 10px; font-style: normal; }
+  .records-champion-standings .records-champion-total b { position: absolute; top: 4px; right: 4px; margin: 0; padding: 1px 5px; border-radius: 999px; background: rgba(16,12,9,.85); font-size: 11px; }
   .records-dashboard-game { flex-wrap: wrap; }
   .records-match-teams { grid-template-columns: 1fr; }
   .records-match-team + .records-match-team { border-left: 0; border-top: 1px solid var(--line-warm); }
