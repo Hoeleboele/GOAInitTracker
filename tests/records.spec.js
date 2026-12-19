@@ -780,13 +780,13 @@ test('dashboard ranks roles from the selected player and filtered champion games
 
   const roles = page.locator('.records-dashboard-roles');
   const icons = roles.locator('img');
-  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Disabler', 'Durable', 'Tactician']);
-  await expect(roles.locator('li span')).toHaveText(['12 games', '12 games', '12 games']);
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Disabler', 'Durable', 'Pusher']);
+  await expect(roles.locator('li span')).toHaveText(['12 games', '12 games', '10 games']);
   await expect(icons.first()).toHaveAttribute('src', 'RoleIcons/Disabler.png');
   await expect.poll(() => icons.first().evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
 
   await page.selectOption('#dashboardRange', 'recent');
-  await expect(roles.locator('li span')).toHaveText(['10 games', '10 games', '10 games']);
+  await expect(roles.locator('li span')).toHaveText(['10 games', '10 games', '8 games']);
   await page.selectOption('#dashboardRange', 'month');
   await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Disabler', 'Durable', 'Melee']);
   await expect(roles.locator('li span')).toHaveText(['2 games', '2 games', '2 games']);
@@ -804,8 +804,23 @@ test('dashboard ranks roles from the selected player and filtered champion games
   games[0].players[0].champion = 'sabina';
   await page.click('#refreshRecords');
   await page.selectOption('#dashboardPlayer', 'alice');
-  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Tactician', 'Disabler', 'Durable']);
-  await expect(roles.locator('li span')).toHaveText(['12 games', '11 games', '11 games']);
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Disabler', 'Durable', 'Pusher']);
+  await expect(roles.locator('li span')).toHaveText(['11 games', '11 games', '11 games']);
+  games.push(...['sabina', 'sabina', 'sabina', 'trinkets'].map((champion, index) => ({
+    id: 'weighted-' + index, season: 1, createdAt: date(100), winner: 'blue', winType: 'kills',
+    players: [{ name: 'Alice', champion, team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+  })));
+  await page.click('#refreshRecords');
+  await page.selectOption('#dashboardSeason', '1');
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Pusher', 'Tactician', 'Damager']);
+  await expect(roles.locator('li span')).toHaveText(['5 games', '4 games', '1 game']);
+  games.push({
+    id: 'weighted-tie', season: 1, createdAt: date(100), winner: 'blue', winType: 'kills',
+    players: [{ name: 'Alice', champion: 'trinkets', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+  });
+  await page.click('#refreshRecords');
+  await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Pusher', 'Damager', 'Sniper']);
+  await expect(roles.locator('li span')).toHaveText(['6 games', '2 games', '2 games']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

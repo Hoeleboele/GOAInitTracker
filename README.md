@@ -37,7 +37,7 @@ Game Records opens on the **Home** tab for everyone. Home shows the group summar
 
 Under the rating, the dashboard shows the Elo change from the last ranked game and over up to five ranked games, excluding placements. **Elo over time** starts at the player's placement result and charts subsequent ranked ratings, marks the peak, and draws dashed league boundary lines. **Team size** shows the win rate per lineup (for example 2v2 or 3v2, your team first). **Time range** limits the stats, charts and lists to all time, the last 30 days, or the player's last 10 games. The rating card always reflects the full selected season.
 
-**Most played roles** shows up to three roles using the selected player's games in the chosen season and time range. Every game counts once for each of the champion's roles, including additional roles; tied roles are ordered alphabetically.
+**Most played roles** shows up to three roles using the selected player's games in the chosen season and time range. Every game counts once for each of the champion's roles, including additional roles. Tactician contributes half as much to the ranking, regardless of its position in the champion's role list; other roles have full weight. Displayed counts are actual games, not weighted scores. Tied scores are ordered alphabetically.
 
 The **Winning and losing streaks** chart shows consecutive results from oldest to newest, starting fresh at the first game in the selected range. The **Weekday activity heatmap** counts games by the recorded match date, Monday through Sunday. The **Champion matchup heatmap** shows wins and losses against each opposing champion, regardless of which champion you played; teammates are not counted. Stronger heatmap colors mean higher counts.
 

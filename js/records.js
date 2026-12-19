@@ -463,8 +463,9 @@ window.GoA = window.GoA || {};
     champions.forEach((stats, id) => {
       (GoA.charData(id)?.roles || []).forEach(role => roleCounts.set(role, (roleCounts.get(role) || 0) + stats.games));
     });
+    const roleScore = ([role, count]) => count * (role === 'Tactician' ? 0.5 : 1);
     const topRoles = Array.from(roleCounts.entries()).sort((first, second) =>
-      second[1] - first[1] || first[0].localeCompare(second[0])).slice(0, 3);
+      roleScore(second) - roleScore(first) || first[0].localeCompare(second[0])).slice(0, 3);
     const byFrequency = (first, second) => second.games - first.games || first.name.localeCompare(second.name);
     const rivals = Array.from(opponents.values()).sort(byFrequency);
     const teammateList = Array.from(teammates.values()).sort((first, second) => {
