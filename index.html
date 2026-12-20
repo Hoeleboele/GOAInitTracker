@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=3771adf69294" />
+  <link rel="stylesheet" href="styles.css?v=80b72d34d712" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -373,6 +373,15 @@
       <section id="gameFormSection" hidden>
         <div class="records-section-head"><div><span class="records-kicker" id="gameFormKicker">NEW MATCH</span><h2 id="gameFormTitle">Record a game</h2></div><button class="btn btn-sm btn-ghost" id="cancelGame" type="button">Cancel</button></div>
         <form id="recordGameForm">
+          <fieldset id="recordTeamSize" class="records-team-size" hidden>
+            <legend>Team size</legend>
+            <div class="records-team-size-options">
+              <button class="btn btn-sm btn-secondary" type="button" data-team-size="2">2v2</button>
+              <button class="btn btn-sm btn-secondary" type="button" data-team-size="3">3v3</button>
+              <button class="btn btn-sm btn-secondary" type="button" data-team-size="4">4v4</button>
+              <button class="btn btn-sm btn-secondary" type="button" data-team-size="5">5v5</button>
+            </div>
+          </fieldset>
           <div class="records-result-fields">
             <fieldset class="records-segmented"><legend>Winning team</legend><label class="blue"><input type="radio" name="winner" value="blue" required><span>Blue</span></label><label class="orange"><input type="radio" name="winner" value="orange"><span>Orange</span></label></fieldset>
             <fieldset class="records-segmented"><legend>Victory type</legend><label><input type="radio" name="winType" value="kills" required><span>Kills</span></label><label><input type="radio" name="winType" value="push"><span>Push</span></label><label><input type="radio" name="winType" value="end-game-push"><span>End game push</span></label></fieldset>
@@ -416,6 +425,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=d3b51a287eef"></script>
+  <script src="js/records.js?v=c2d376c56a9e"></script>
 </body>
 </html>

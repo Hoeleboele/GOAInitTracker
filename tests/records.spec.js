@@ -1521,6 +1521,7 @@ test('match dates can be changed and history shows the weekday', async ({ page }
   await page.click('#historyTab');
   await expect(page.locator('#recordsHistory .records-day-heading')).toContainText('Monday');
   await page.getByRole('button', { name: 'Edit game' }).click();
+  await expect(page.getByRole('group', { name: 'Team size' })).toBeHidden();
   await expect(page.locator('#recordGameDate')).toHaveValue('2026-06-29');
   await page.fill('#recordGameDate', '2026-07-03');
   await page.click('button:has-text("Save game")');
@@ -1668,6 +1669,53 @@ test('recording a game fills the game of the day and picks players, champions, a
       { name: 'Carol', champion: 'brogan', team: 'orange' },
     ],
   });
+});
+
+test('new game team size presets resize both teams and keep filled slots where possible', async ({ page }) => {
+  const roster = ['Alice', 'Bob', 'Carol', 'Diane'];
+  await page.route('**/api/groups**', route => {
+    if (new URL(route.request().url()).pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: roster } });
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: roster, games: [] } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#showGameForm');
+
+  const sizes = page.getByRole('group', { name: 'Team size' });
+  const preset = size => sizes.getByRole('button', { name: `${size}v${size}` });
+  const blue = page.locator('[data-team=blue] .records-player-row');
+  const orange = page.locator('[data-team=orange] .records-player-row');
+  await expect(preset(2)).toHaveAttribute('aria-pressed', 'true');
+  for (const size of [3, 4, 5]) {
+    await preset(size).click();
+    await expect(blue).toHaveCount(size);
+    await expect(orange).toHaveCount(size);
+    await expect(preset(size)).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  await blue.first().locator('[name=player]').fill('Alice');
+  await blue.nth(1).locator('[name=player]').fill('Carol');
+  await blue.last().locator('[name=player]').fill('Diane');
+  await orange.last().locator('[name=player]').fill('Bob');
+  await pickChampion(orange.last(), 'bain');
+  await blue.nth(2).getByRole('button', { name: 'Move player to Orange team' }).click();
+  await expect(preset(5)).toHaveAttribute('aria-pressed', 'false');
+  await preset(5).click();
+  await expect(blue).toHaveCount(5);
+  await expect(orange).toHaveCount(5);
+
+  await preset(2).click();
+  await expect(blue).toHaveCount(2);
+  await expect(orange).toHaveCount(2);
+  await expect(blue.first().locator('[name=player]')).toHaveValue('Alice');
+  await expect(blue.last().locator('[name=player]')).toHaveValue('Carol');
+  await expect(orange.last().locator('[name=player]')).toHaveValue('Bob');
+  await expect(orange.last().locator('[name=champion]')).toHaveValue('bain');
+  await expect(page.locator('#recordRosterChips').getByRole('button', { name: 'Diane' })).toBeEnabled();
 });
 
 test('group controls stay compact and usable on desktop and mobile', async ({ page }) => {
@@ -2214,6 +2262,10 @@ test('history and stats share a season filter, group days, page results and filt
   await page.click('#joinGroupForm button');
 
   await page.click('#historyTab');
+  await expect(page.locator('[data-game-id="s2-b"] .records-match-placement')).toHaveText(['Placement game 2/3', 'Placement game 2/3']);
+  await expect(page.locator('[data-game-id="s2-a"] .records-match-placement')).toHaveText([
+    'Placement game 1/3', 'Placement game 1/3', 'Placement game 1/3', 'Placement game 1/3',
+  ]);
   await expect(page.locator('#recordsPeriodSeason')).toBeHidden();
   await expect(page.locator('#historyTeamSizeFilter')).toBeHidden();
   await expect(page.locator('#toggleRecordsFilters')).toHaveAttribute('aria-expanded', 'false');
@@ -2239,6 +2291,8 @@ test('history and stats share a season filter, group days, page results and filt
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(20);
   await expect(page.locator('[data-game-id="s1-22"] .records-match-elo')).toHaveText([/^\+\d+$/, /^−\d+$/]);
   await expect(page.locator('[data-game-id="s1-3"] .records-match-elo')).toHaveCount(0);
+  await expect(page.locator('[data-game-id="s1-3"] .records-match-placement')).toHaveText(['Placement game 3/3', 'Placement game 3/3']);
+  await expect(page.locator('[data-game-id="s1-4"] .records-match-placement')).toHaveCount(0);
   await page.getByRole('button', { name: 'Show more (2 left)' }).click();
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(22);
 
