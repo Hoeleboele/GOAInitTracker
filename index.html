@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=9db14d2de15d" />
+  <link rel="stylesheet" href="styles.css?v=eb10e0b81a18" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -302,6 +302,7 @@
           <button type="button" id="statsTab" role="tab" aria-selected="false">Player stats</button>
           <button type="button" id="championsTab" role="tab" aria-selected="false">Champion stats</button>
           <button type="button" id="historyTab" role="tab" aria-selected="false">Match history</button>
+          <button type="button" id="fameTab" role="tab" aria-selected="false">Hall of fame</button>
           <button type="button" id="refreshRecords" class="records-refresh">Refresh</button>
         </div>
         <div id="recordsHomePanel" class="records-home">
@@ -364,6 +365,10 @@
           <div id="championStatsControls" class="records-standings-controls records-collapsible-filters"><fieldset id="championRoleFilter" class="records-role-filter"><legend>Roles</legend></fieldset><fieldset class="records-segmented records-role-match"><legend>Show champions with</legend><label><input type="radio" name="championRoleMatch" value="all" checked><span>All roles</span></label><label><input type="radio" name="championRoleMatch" value="any"><span>Any role</span></label></fieldset><label>Sort champions<select id="championStatsSort"><option value="winRate">Win rate</option><option value="wins">Most wins</option><option value="games">Most games</option><option value="name">Name</option></select></label></div>
           <div id="recordsChampionStatsList"></div>
         </div>
+        <div id="recordsHallOfFame" hidden>
+          <h2 class="records-home-heading">Hall of fame</h2>
+          <div id="recordsHallOfFameContent"></div>
+        </div>
       </section>
       <section id="gameFormSection" hidden>
         <div class="records-section-head"><div><span class="records-kicker" id="gameFormKicker">NEW MATCH</span><h2 id="gameFormTitle">Record a game</h2></div><button class="btn btn-sm btn-ghost" id="cancelGame" type="button">Cancel</button></div>
@@ -411,6 +416,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=6ed599419e52"></script>
+  <script src="js/records.js?v=7acbd943027b"></script>
 </body>
 </html>

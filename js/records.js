@@ -989,6 +989,96 @@ window.GoA = window.GoA || {};
   const sampleClass = games => games < lowSampleGames ? ' records-stat--low-sample' : '';
   const sampleTitle = games => games < lowSampleGames ? ' title="Fewer than ' + lowSampleGames + ' games — win rate is not reliable yet"' : '';
 
+  const climbLeagues = [['silver', 1000], ['gold', 1100], ['emerald', 1200], ['diamond', 1300], ['master', 1400]];
+
+  function hallOfFame(games) {
+    const names = new Map();
+    games.forEach(game => game.players.forEach(player => {
+      const key = playerKey(player.name);
+      if (!names.has(key)) names.set(key, player.name.trim());
+    }));
+    // Higher values win; ties go to whoever got there first.
+    const consider = (current, value, game, details) =>
+      !current || value > current.value || (value === current.value && compareGameOrder(game, current.game) < 0)
+        ? { value, game, ...details } : current;
+    const ordered = games.slice().sort((first, second) => compareGameOrder(first, second) || gameIdOrder(first, second));
+    const streaks = new Map();
+    const played = new Map();
+    const days = new Map();
+    let streak = null, busiestDay = null, ironMan = null, upset = null, peak = null, eloGain = null;
+    ordered.forEach(game => {
+      game.players.forEach(player => {
+        const key = playerKey(player.name);
+        const run = player.team === game.winner ? (streaks.get(key) || 0) + 1 : 0;
+        streaks.set(key, run);
+        if (run) streak = consider(streak, run, game, { key });
+        played.set(key, (played.get(key) || 0) + 1);
+        ironMan = consider(ironMan, played.get(key), game, { key });
+      });
+      const date = gameDateValue(game.createdAt);
+      days.set(date, (days.get(date) || 0) + 1);
+      busiestDay = consider(busiestDay, days.get(date), game, { date });
+    });
+    const gamesById = new Map(games.map(game => [game.id, game]));
+    const climbs = new Map();
+    Array.from(new Set(games.map(game => game.season ?? 1))).sort((first, second) => first - second).forEach(season => {
+      const ratings = calculateRatings(games.filter(game => (game.season ?? 1) === season), (game, teams) => {
+        const placedAverage = team => {
+          const placed = teams[team].filter(isPlaced);
+          return placed.length ? placed.reduce((total, rating) => total + rating.score, 0) / placed.length : null;
+        };
+        const winners = placedAverage(game.winner);
+        const losers = placedAverage(game.winner === 'blue' ? 'orange' : 'blue');
+        if (winners !== null && losers !== null && losers > winners) upset = consider(upset, Math.round(losers - winners), game, {});
+      });
+      ratings.forEach((rating, key) => rating.history.forEach((entry, index) => {
+        const game = gamesById.get(entry.id);
+        peak = consider(peak, entry.score, game, { key, season });
+        if (entry.change > 0) eloGain = consider(eloGain, entry.change, game, { key, season });
+        climbLeagues.forEach(([league, minimum]) => {
+          if (entry.score < minimum || rating.history.slice(0, index).some(earlier => earlier.score >= minimum)) return;
+          climbs.set(league, consider(climbs.get(league), -(placementGames + index), game, { key, season }));
+        });
+      }));
+    });
+    return { names, streak, busiestDay, ironMan, upset, peak, eloGain, climbs };
+  }
+
+  function renderHallOfFame() {
+    const games = group.games;
+    const content = element('recordsHallOfFameContent');
+    if (!games.length) {
+      content.innerHTML = '<div class="records-empty"><h3>No records yet</h3><p>Record a game to start filling the hall of fame.</p></div>';
+      return;
+    }
+    const fame = hallOfFame(games);
+    const name = key => escape(fame.names.get(key) || key);
+    const dateLabel = game => escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }));
+    const teamNames = (game, winners) => game.players.filter(player => (player.team === game.winner) === winners).map(player => escape(player.name)).join(' & ');
+    const card = (title, record, value, detail) => '<div class="records-summary-card records-fame-card"><span>' + title + '</span>' +
+      (record ? '<strong>' + value + '</strong><small>' + detail + '</small>' : '<strong>—</strong><small>Not set yet</small>') + '</div>';
+    const { streak, peak, upset, eloGain, busiestDay, ironMan } = fame;
+    const cards = [
+      card('Longest win streak', streak, streak && winCount(streak.value) + ' in a row', streak && name(streak.key) + ' · ' + dateLabel(streak.game)),
+      card('Highest peak Elo', peak, peak && 'Elo ' + peak.value, peak && name(peak.key) + ' · Season ' + peak.season),
+      card('Biggest upset', upset, upset && signed(upset.value) + ' Elo gap', upset && teamNames(upset.game, true) + ' beat ' + teamNames(upset.game, false) + ' · ' + dateLabel(upset.game)),
+      card('Biggest Elo gain', eloGain, eloGain && signed(eloGain.value) + ' Elo', eloGain && name(eloGain.key) + ' · ' + dateLabel(eloGain.game)),
+      card('Most games in one day', busiestDay, busiestDay && gameCount(busiestDay.value), busiestDay && escape(new Date(busiestDay.date + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }))),
+      card('Most games played', ironMan, ironMan && gameCount(ironMan.value), ironMan && name(ironMan.key)),
+    ].join('');
+    const climbRows = climbLeagues.map(([league]) => {
+      const climb = fame.climbs.get(league);
+      return '<li class="records-dashboard-row records-fame-climb">' + leagueBadge(league, true) +
+        '<strong class="records-league records-league--' + league + '">' + leagueName(league) + '</strong>' +
+        (climb ? '<span>' + name(climb.key) + ' · ' + gameCount(-climb.value) + ' · Season ' + climb.season + '</span>' : '<span>Not reached yet</span>') + '</li>';
+    }).join('');
+    content.innerHTML = '<p class="records-dashboard-hint">All-time group records across every season. Ties go to whoever got there first.</p>' +
+      '<div class="records-summary records-fame-grid">' + cards + '</div>' +
+      '<h3 class="records-home-heading">Fastest climb to each league</h3>' +
+      '<p class="records-dashboard-hint">Fewest games in a season, including placements, to reach the league.</p>' +
+      '<ul class="records-fame-climbs">' + climbRows + '</ul>';
+  }
+
   function renderGroup() {
     element('recordsSeason').textContent = 'Season ' + currentSeason();
     element('recordsSeasonControls').hidden = group.spectator || !group.canManageSeasons;
@@ -1057,6 +1147,7 @@ window.GoA = window.GoA || {};
       : '<li class="records-roster-empty">No names added to this group yet.</li>';
     element('recordPlayerNames').innerHTML = sortedRoster.map(name => '<option value="' + escape(name) + '"></option>').join('');
     renderStats(ratings);
+    renderHallOfFame();
   }
 
   function renderStats(currentRatings) {
@@ -1480,7 +1571,7 @@ window.GoA = window.GoA || {};
     } catch (error) { status(error.message, true); }
     button.disabled = false;
   });
-  const recordTabs = { home: 'recordsHomePanel', history: 'recordsHistory', dashboard: 'recordsDashboard', stats: 'recordsStats', champions: 'recordsChampionStats' };
+  const recordTabs = { home: 'recordsHomePanel', history: 'recordsHistory', dashboard: 'recordsDashboard', stats: 'recordsStats', champions: 'recordsChampionStats', fame: 'recordsHallOfFame' };
   function showRecordTab(tab) {
     Object.keys(recordTabs).forEach(name => { element(name + 'Tab').setAttribute('aria-selected', String(name === tab)); element(recordTabs[name]).hidden = name !== tab; });
     element('recordsPeriodFilters').hidden = !['history', 'stats', 'champions'].includes(tab);

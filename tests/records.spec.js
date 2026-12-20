@@ -28,7 +28,7 @@ test('game records opens on the group home with the last three matches and prese
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('#joinGroupForm button');
-  await expect(page.locator('.records-tabs').getByRole('tab')).toHaveText(['Home', 'My dashboard', 'Player stats', 'Champion stats', 'Match history']);
+  await expect(page.locator('.records-tabs').getByRole('tab')).toHaveText(['Home', 'My dashboard', 'Player stats', 'Champion stats', 'Match history', 'Hall of fame']);
   await expect(page.locator('#homeTab')).toHaveAttribute('aria-selected', 'true');
   const home = page.locator('#recordsHomePanel');
   await expect(home).toBeVisible();
@@ -1441,6 +1441,40 @@ test('backup export and import enforce the 1,000-game limit without truncating',
   await page.click('#restoreGroupBackup');
   await expect(page.locator('#recordsStatus')).toContainText('1,000 games');
   expect(puts).toBe(0);
+});
+
+test('hall of fame shows all-time group records and fastest league climbs', async ({ page }) => {
+  const players = (blue, orange) => [
+    { name: blue, champion: 'arien', team: 'blue' },
+    { name: orange, champion: 'bain', team: 'orange' },
+  ];
+  const games = [];
+  for (let index = 0; index < 6; index++) {
+    games.push({ id: 'g' + index, season: 1, createdAt: '2026-06-0' + (index + 1) + 'T12:00:00.000Z', winner: 'blue', winType: 'kills', players: players('Alice', 'Bob') });
+  }
+  games.push({ id: 'g6', season: 1, createdAt: '2026-06-07T12:00:00.000Z', winner: 'orange', winType: 'push', players: players('Alice', 'Bob') });
+  games.push({ id: 'g7', season: 1, createdAt: '2026-06-07T13:00:00.000Z', winner: 'orange', winType: 'push', players: players('Alice', 'Bob') });
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], games } }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#fameTab');
+  const fame = page.locator('#recordsHallOfFame');
+  await expect(fame).toBeVisible();
+  const cards = fame.locator('.records-fame-card');
+  await expect(cards).toHaveCount(6);
+  await expect(cards.nth(0)).toContainText('6 wins in a row');
+  await expect(cards.nth(0)).toContainText('Alice');
+  await expect(cards.nth(1)).toContainText('Elo 1151');
+  await expect(cards.nth(2)).toContainText('Bob beat Alice');
+  await expect(cards.nth(4)).toContainText('2 games');
+  await expect(cards.nth(5)).toContainText('8 games');
+  const climbs = fame.locator('.records-fame-climb');
+  await expect(climbs).toHaveCount(5);
+  await expect(climbs.nth(1)).toContainText('Alice · 3 games · Season 1');
+  await expect(climbs.nth(4)).toContainText('Not reached yet');
 });
 
 test('records script URL matches its content', () => {

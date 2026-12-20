@@ -230,6 +230,12 @@ input  { font-family: inherit; outline: none; }
 .records-form-result.loss { color: var(--orange-lt); border-color: var(--orange-lt); }
 .records-dashboard-row, .records-dashboard-game { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line-warm); font-size: 13px; }
 .records-dashboard-row span, .records-dashboard-game time { color: var(--muted); }
+.records-fame-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; }
+.records-fame-card strong { color: #f3cf70; font-size: 26px; }
+.records-fame-climbs { margin: 0; padding: 0; list-style: none; }
+.records-fame-climb { justify-content: flex-start; }
+.records-fame-climb .records-league-badge { flex: 0 0 36px; width: 36px; height: 36px; }
+.records-fame-climb > span:last-child { margin-left: auto; text-align: right; }
 .records-dashboard-game { width: 100%; background: transparent; color: var(--text); text-align: left; }
 .records-dashboard-game > span:last-child { color: var(--crystal-lt); }
 .records-elo-delta { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
@@ -444,6 +450,7 @@ input  { font-family: inherit; outline: none; }
   .records-add-player label { grid-column: auto; }
   .records-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .records-summary-card { padding: 12px; }
+  .records-fame-card strong { font-size: 20px; }
   .records-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-history-filters button { grid-column: 1 / -1; }
   .records-history-filters { margin-top: 12px; }
