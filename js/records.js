@@ -122,8 +122,19 @@ window.GoA = window.GoA || {};
     return champion ? champion.name : id;
   }
 
+  // Face position (x%, y%) in each champion's avatars_full art, so banners crop to the face
+  const championFaces = {
+    arien: [56, 38], bain: [41, 32], brogan: [47, 29], brynn: [68, 30], cutter: [59, 42], dodger: [51, 40],
+    emmit: [50, 34], garrus: [57, 35], gydion: [59, 34], hanu: [53, 40], ignatia: [54, 35], min: [58, 33],
+    misa: [64, 36], mortimer: [44, 32], mrak: [45, 40], nebkher: [67, 43], razzle: [78, 38], rowenna: [43, 34],
+    sabina: [54, 39], silverarrow: [43, 34], snorri: [56, 39], swift: [57, 37], takahide: [64, 28], tali: [37, 40],
+    tigerclaw: [17, 29], trinkets: [22, 38], ursafar: [46, 43], wasp: [43, 42], whisper: [42, 36], widget: [40, 46],
+    wuk: [59, 35], xargatha: [62, 38]
+  };
+
   function championBanner(id) {
-    return ' style="--champion-banner:url(\'' + escape(GoA.charAvatarPath(id)) + '\')"';
+    const face = championFaces[id] || [50, 35];
+    return ' style="--champion-banner:url(\'' + escape(GoA.charAvatarPath(id)) + '\');--champion-face:' + face[0] + '% ' + face[1] + '%"';
   }
 
   function localDateValue() {
