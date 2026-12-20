@@ -187,9 +187,14 @@ window.GoA = window.GoA || {};
     const slices = players.map((player, index) => {
       const left = index ? bolts[index - 1] : [[0, 0], [0, 100]];
       const right = index < count - 1 ? bolts[index] : [[100, 0], [100, 100]];
-      const shape = left.concat(right.slice().reverse()).map(point).join(',');
+      // Each slice spans only its own bounding box so the face can be centered within it
+      const minX = Math.min(...left.map(([x]) => x));
+      const width = Math.max(...right.map(([x]) => x)) - minX;
+      const shape = left.concat(right.slice().reverse()).map(([x, y]) => point([(x - minX) * 100 / width, y])).join(',');
       const face = championFaces[player.champion] || [50, 35];
-      return '<span style="clip-path:polygon(' + shape + ');background-image:url(\'' + escape(GoA.charAvatarPath(player.champion)) + '\');background-position:' + face[0] + '% ' + face[1] + '%"></span>';
+      const zoom = Math.min(2.4, Math.max(1.2, 50 / Math.min(face[0], 100 - face[0])));
+      return '<span style="left:' + minX.toFixed(2) + '%;width:' + width.toFixed(2) + '%;clip-path:polygon(' + shape + ')"><img src="' + escape(GoA.charAvatarPath(player.champion)) +
+        '" alt="" loading="lazy" style="--zoom:' + zoom.toFixed(2) + ';--face-x:' + face[0] / 100 + ';--face-y:' + face[1] / 100 + '"></span>';
     }).join('');
     const lines = bolts.map(bolt => '<polyline points="' + bolt.map(([x, y]) => x.toFixed(2) + ',' + y).join(' ') + '" vector-effect="non-scaling-stroke"/>').join('');
     return '<div class="records-match-art" aria-hidden="true">' + slices +

@@ -319,7 +319,9 @@ input  { font-family: inherit; outline: none; }
 .records-match-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; }
 .records-match-team { position: relative; isolation: isolate; overflow: hidden; padding: 16px; min-width: 0; border: 2px solid var(--line-warm); border-radius: 6px; background: rgba(19,16,13,.55); }
 .records-match-art { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
-.records-match-art > span { position: absolute; inset: 0; background-repeat: no-repeat; background-size: cover; opacity: .22; filter: grayscale(.55) sepia(.3); }
+.records-match-art > span { position: absolute; top: 0; bottom: 0; overflow: hidden; container-type: size; opacity: .22; filter: grayscale(.55) sepia(.3); }
+/* Place the face at the slice center, clamped so the art always covers the slice */
+.records-match-art img { --w: max(calc(var(--zoom) * 100cqw), 202.2cqh); --h: calc(var(--w) / 2.022); position: absolute; width: var(--w); height: var(--h); max-width: none; left: clamp(calc(100cqw - var(--w)), calc(50cqw - var(--face-x) * var(--w)), 0px); top: clamp(calc(100cqh - var(--h)), calc(50cqh - var(--face-y) * var(--h)), 0px); }
 .records-match-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(19,16,13,.15) 0%, rgba(19,16,13,.55) 100%); }
 .records-match-art svg { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; }
 .records-match-art polyline { fill: none; stroke: rgba(214,190,150,.45); stroke-width: 2px; stroke-linejoin: miter; }
