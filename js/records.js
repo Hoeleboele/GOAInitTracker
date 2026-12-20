@@ -50,7 +50,11 @@ window.GoA = window.GoA || {};
     }
     element('recordsEntry').hidden = view !== 'entry';
     element('recordsGroup').hidden = view !== 'group';
-    element('gameFormSection').hidden = view !== 'form';
+    const gameForm = element('gameFormSection');
+    gameForm.hidden = view !== 'form';
+    const feedback = element('recordsStatus');
+    if (view === 'form') element('recordSaveBar').append(feedback);
+    else if (feedback.previousElementSibling !== gameForm) gameForm.after(feedback);
     status('');
   }
 

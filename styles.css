@@ -436,7 +436,7 @@ input  { font-family: inherit; outline: none; }
 .records-champion-option[aria-pressed="true"] { background: var(--blue-bg); }
 .records-champion-option:disabled { opacity: .3; filter: grayscale(1); cursor: not-allowed; }
 .records-champion-empty { grid-column: 1 / -1; margin: 8px 0; color: var(--muted); font-size: 13px; }
-.records-save { margin-top: 24px; }
+.records-save-bar { margin-top: 24px; }
 .records-status { min-height: 20px; color: var(--crystal-lt); font-size: 13px; }
 .records-status.error { color: #ff7777; }
 .admin-login { max-width: 360px; }
@@ -504,6 +504,10 @@ input  { font-family: inherit; outline: none; }
   .records-player-row .records-champion-field { grid-column: 1; grid-row: 2; }
   .records-player-row .records-swap-team { grid-column: 2; grid-row: 2; }
   .records-champion-grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+  .records-save-bar { position: sticky; bottom: 0; z-index: 1; padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line-warm); background: var(--bg); }
+  .records-save { width: 100%; min-height: 44px; }
+  .records-save-bar .records-status { min-height: 0; margin: 6px 0 0; }
+  .records-save-bar .records-status:empty { margin: 0; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

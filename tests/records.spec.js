@@ -1718,6 +1718,52 @@ test('new game team size presets resize both teams and keep filled slots where p
   await expect(page.locator('#recordRosterChips').getByRole('button', { name: 'Diane' })).toBeEnabled();
 });
 
+test('mobile match form keeps Save game and save errors in reach while scrolling', async ({ page }) => {
+  const players = [
+    { name: 'Alice', champion: 'arien', team: 'blue' },
+    { name: 'Carol', champion: 'cutter', team: 'blue' },
+    { name: 'Bob', champion: 'bain', team: 'orange' },
+    { name: 'Diane', champion: 'brogan', team: 'orange' },
+  ];
+  const games = [{ id: 'last-game', createdAt: '2026-06-29T12:00:00.000Z', winner: 'blue', winType: 'kills', players }];
+  const playerNames = players.map(player => player.name);
+  await page.route('**/api/groups**', route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames } });
+    if (pathname.endsWith('/games')) return route.fulfill({ status: 503, json: { error: 'Save failed. Try again.' } });
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames, games } });
+  });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#showGameForm');
+
+  const save = page.getByRole('button', { name: 'Save game' });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(save).toBeInViewport({ ratio: 1 });
+  const initial = await save.boundingBox();
+  expect(640 - (initial.y + initial.height)).toBeLessThanOrEqual(24);
+  await page.evaluate(() => window.scrollTo(0, 250));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(250);
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect((await save.boundingBox()).y).toBeCloseTo(initial.y);
+
+  await page.click('#copyLastLineup');
+  await page.check('[name=winner][value=orange]');
+  await page.check('[name=winType][value=push]');
+  await save.click();
+  const feedback = page.getByRole('status').filter({ hasText: 'Save failed. Try again.' });
+  await expect(feedback).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeEnabled();
+
+  await page.click('#cancelGame');
+  await expect(save).toBeHidden();
+  await expect(page.locator('#recordsStatus')).toBeEmpty();
+});
+
 test('group controls stay compact and usable on desktop and mobile', async ({ page }) => {
   await page.route('**/api/groups**', async route => {
     if (new URL(route.request().url()).pathname.endsWith('/players')) {

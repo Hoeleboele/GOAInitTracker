@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=80b72d34d712" />
+  <link rel="stylesheet" href="styles.css?v=9903554f6b72" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -395,7 +395,9 @@
                       <section class="records-team-column blue" data-team="blue" aria-labelledby="recordBlueTeamTitle"><h4 id="recordBlueTeamTitle">Blue team</h4><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="blue">+ Add Blue player</button></section>
                       <section class="records-team-column orange" data-team="orange" aria-labelledby="recordOrangeTeamTitle"><h4 id="recordOrangeTeamTitle">Orange team</h4><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="orange">+ Add Orange player</button></section>
                     </div>
-          <button class="btn btn-primary records-save" type="submit">Save game</button>
+          <div id="recordSaveBar" class="records-save-bar">
+            <button class="btn btn-primary records-save" type="submit">Save game</button>
+          </div>
         </form>
                   <dialog id="championPicker" class="records-modal records-champion-picker" aria-labelledby="championPickerTitle">
                     <div class="records-section-head"><h3 id="championPickerTitle">Choose a champion</h3><button class="btn btn-sm btn-ghost" id="closeChampionPicker" type="button" aria-label="Close champion picker">×</button></div>
@@ -425,6 +427,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=c2d376c56a9e"></script>
+  <script src="js/records.js?v=19fc10e9793a"></script>
 </body>
 </html>
