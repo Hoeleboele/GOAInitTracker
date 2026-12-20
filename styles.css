@@ -142,7 +142,8 @@ input  { font-family: inherit; outline: none; }
 .records-tabs button { padding: 14px 0; background: none; color: var(--muted); font-size: 14px; font-weight: 700; border-bottom: 2px solid transparent; }
 .records-tabs button[aria-selected=true] { border-color: var(--crystal); color: var(--text); }
 .records-tabs .records-refresh { margin-left: auto; }
-.records-home > .records-summary { margin: 24px 0 0; }
+.records-home-heading { margin: 24px 0 12px; color: var(--muted); font-size: 13px; font-weight: 800; }
+.records-home > .records-summary { margin: 0; }
 .records-view-all { min-height: 36px; padding: 0; background: none; color: var(--crystal); font-size: 12px; font-weight: 700; }
 .records-view-all:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
 .records-dashboard-controls { margin: 20px 0; max-width: 320px; }

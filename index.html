@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=ef2f1e547a88" />
+  <link rel="stylesheet" href="styles.css?v=9db14d2de15d" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -305,7 +305,8 @@
           <button type="button" id="refreshRecords" class="records-refresh">Refresh</button>
         </div>
         <div id="recordsHomePanel" class="records-home">
-          <div class="records-summary" aria-label="Group summary">
+          <h2 id="recordsGroupSummaryTitle" class="records-home-heading">Group stats</h2>
+          <div class="records-summary" aria-labelledby="recordsGroupSummaryTitle">
             <div class="records-summary-card"><span>Total games</span><strong id="recordsTotalGames">0</strong></div>
             <div class="records-summary-card records-summary-blue"><span>Blue win rate</span><strong id="recordsBlueRate">—</strong><small id="recordsBlueWins">0 wins</small></div>
             <div class="records-summary-card records-summary-orange"><span>Orange win rate</span><strong id="recordsOrangeRate">—</strong><small id="recordsOrangeWins">0 wins</small></div>

@@ -32,6 +32,7 @@ test('game records opens on the group home with the last three matches and prese
   await expect(page.locator('#homeTab')).toHaveAttribute('aria-selected', 'true');
   const home = page.locator('#recordsHomePanel');
   await expect(home).toBeVisible();
+  await expect(home.getByRole('heading', { name: 'Group stats' })).toBeVisible();
   await expect(home.locator('#recordsTotalGames')).toHaveText('4');
   await expect(home.locator('#recordsBlueRate')).toHaveText('50%');
   await expect(home.locator('.records-list-heading')).toContainText('LAST 3 MATCHES');
