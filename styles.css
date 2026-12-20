@@ -316,17 +316,27 @@ input  { font-family: inherit; outline: none; }
 .records-match-meta time { color: var(--muted); font-weight: 400; }
 .records-match-meta { flex-wrap: wrap; }
 .records-match-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.records-match-teams { display: grid; grid-template-columns: 1fr 1fr; }
-.records-match-team { padding: 16px; min-width: 0; }
-.records-match-team + .records-match-team { border-left: 1px solid var(--line-warm); }
-.records-match-team strong { color: var(--crystal); font-size: 13px; }
+.records-match-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; }
+.records-match-team { position: relative; isolation: isolate; overflow: hidden; padding: 16px; min-width: 0; border: 2px solid var(--line-warm); border-radius: 6px; background: rgba(19,16,13,.55); }
+.records-match-art { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.records-match-art > span { position: absolute; inset: 0; background-repeat: no-repeat; background-size: cover; opacity: .22; filter: grayscale(.55) sepia(.3); }
+.records-match-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(19,16,13,.15) 0%, rgba(19,16,13,.55) 100%); }
+.records-match-art svg { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; }
+.records-match-art polyline { fill: none; stroke: rgba(214,190,150,.45); stroke-width: 2px; stroke-linejoin: miter; }
+.records-match-team strong { position: relative; color: var(--crystal); font-size: 13px; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
 .records-match-team.orange strong { color: var(--orange-lt); }
-.records-match-team.winner { background: rgba(68,196,236,.1); }
-.records-match-team.orange.winner { background: rgba(232,128,64,.1); }
+.records-match-team.winner { border-color: var(--crystal); box-shadow: 0 0 14px rgba(68,196,236,.25), inset 0 0 18px rgba(68,196,236,.12); }
+.records-match-team.orange.winner { border-color: var(--orange-lt); box-shadow: 0 0 14px rgba(232,128,64,.25), inset 0 0 18px rgba(232,128,64,.12); }
+.records-match-team.winner .records-match-art > span { opacity: .32; filter: grayscale(.25) sepia(.15); }
+.records-match-team.winner .records-match-art polyline { stroke: var(--crystal); }
+.records-match-team.orange.winner .records-match-art polyline { stroke: var(--orange-lt); }
 .records-match-team.winner > strong { display: flex; align-items: center; gap: 10px; font-size: 15px; }
-.records-match-winner { padding: 4px 9px; border-radius: 999px; background: var(--crystal); color: var(--bg); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.records-match-winner { padding: 4px 9px; border-radius: 999px; background: var(--crystal); color: var(--bg); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-shadow: none; }
 .records-match-team.orange .records-match-winner { background: var(--orange-lt); }
-.records-match-team > div { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; }
+.records-match-players { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; }
+.records-match-players--split { display: grid; grid-template-columns: repeat(var(--players), minmax(0, 1fr)); }
+.records-match-players--split .records-match-player:not(:first-child) { padding-left: 12%; }
+.records-match-player { text-shadow: 0 1px 3px rgba(0,0,0,.85); }
 .records-match-player, .records-champion-stats > div { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 .records-match-player img, .records-champion-stats img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
 .records-match-player small, .records-stat small { display: block; color: var(--muted); font-size: 11px; }
@@ -477,7 +487,6 @@ input  { font-family: inherit; outline: none; }
   .records-champion-standings .records-champion-total b { position: absolute; top: 4px; right: 4px; margin: 0; padding: 1px 5px; border-radius: 999px; background: rgba(16,12,9,.85); font-size: 11px; }
   .records-dashboard-game { flex-wrap: wrap; }
   .records-match-teams { grid-template-columns: 1fr; }
-  .records-match-team + .records-match-team { border-left: 0; border-top: 1px solid var(--line-warm); }
   .records-result-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-players-head { align-items: flex-start; flex-direction: column; }
   .records-player-actions { justify-content: flex-start; }

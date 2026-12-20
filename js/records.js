@@ -173,12 +173,37 @@ window.GoA = window.GoA || {};
       '<small><button type="button" class="records-match-link" data-filter-champion="' + escape(player.champion) + '" title="Show games with ' + escape(championName(player.champion)) + '">' + escape(championName(player.champion)) + '</button></small></span></span>';
   }
 
+  // Lightning-bolt divider points (x%, y%) between slices, ordered top to bottom
+  function boltPoints(center, count) {
+    const lean = count > 2 ? 5 : 8;
+    return [[center + lean, 0], [center - lean * .2, 50], [center + lean * .25, 53], [center - lean, 100]];
+  }
+
+  function matchTeamArt(players) {
+    const count = players.length;
+    if (!count) return '';
+    const bolts = Array.from({ length: count - 1 }, (_, index) => boltPoints((index + 1) * 100 / count, count));
+    const point = ([x, y]) => x.toFixed(2) + '% ' + y + '%';
+    const slices = players.map((player, index) => {
+      const left = index ? bolts[index - 1] : [[0, 0], [0, 100]];
+      const right = index < count - 1 ? bolts[index] : [[100, 0], [100, 100]];
+      const shape = left.concat(right.slice().reverse()).map(point).join(',');
+      const face = championFaces[player.champion] || [50, 35];
+      return '<span style="clip-path:polygon(' + shape + ');background-image:url(\'' + escape(GoA.charAvatarPath(player.champion)) + '\');background-position:' + face[0] + '% ' + face[1] + '%"></span>';
+    }).join('');
+    const lines = bolts.map(bolt => '<polyline points="' + bolt.map(([x, y]) => x.toFixed(2) + ',' + y).join(' ') + '" vector-effect="non-scaling-stroke"/>').join('');
+    return '<div class="records-match-art" aria-hidden="true">' + slices +
+      (lines ? '<svg viewBox="0 0 100 100" preserveAspectRatio="none">' + lines + '</svg>' : '') + '</div>';
+  }
+
   function matchCard(game, idAttribute = 'data-game-id', groupedByDay = false) {
     const teams = ['blue', 'orange'].map(team => {
       const isWinner = game.winner === team;
-      return '<div class="records-match-team ' + team + (isWinner ? ' winner' : '') + '"><strong>' + (team === 'blue' ? 'Blue' : 'Orange') +
-        (isWinner ? '<span class="records-match-winner">Winner</span>' : '') + '</strong><div>' +
-        game.players.filter(player => player.team === team).map(player => matchPlayer(game, player)).join('') +
+      const players = game.players.filter(player => player.team === team);
+      return '<div class="records-match-team ' + team + (isWinner ? ' winner' : '') + '">' + matchTeamArt(players) +
+        '<strong>' + (team === 'blue' ? 'Blue' : 'Orange') +
+        (isWinner ? '<span class="records-match-winner">Winner</span>' : '') + '</strong><div class="records-match-players' + (players.length && players.length <= 3 ? ' records-match-players--split" style="--players:' + players.length : '') + '">' +
+        players.map(player => matchPlayer(game, player)).join('') +
         '</div></div>';
     }).join('');
     const date = new Date(game.createdAt);
