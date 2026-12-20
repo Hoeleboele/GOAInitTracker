@@ -1003,17 +1003,32 @@ window.GoA = window.GoA || {};
         ? { value, game, ...details } : current;
     const ordered = games.slice().sort((first, second) => compareGameOrder(first, second) || gameIdOrder(first, second));
     const streaks = new Map();
+    const lossStreaks = new Map();
     const played = new Map();
+    const seasonWins = new Map();
+    const championPools = new Map();
     const days = new Map();
-    let streak = null, busiestDay = null, ironMan = null, upset = null, peak = null, eloGain = null;
+    let streak = null, lossStreak = null, busiestDay = null, ironMan = null, upset = null, peak = null, eloGain = null, seasonBest = null, variety = null;
     ordered.forEach(game => {
       game.players.forEach(player => {
         const key = playerKey(player.name);
-        const run = player.team === game.winner ? (streaks.get(key) || 0) + 1 : 0;
+        const won = player.team === game.winner;
+        const run = won ? (streaks.get(key) || 0) + 1 : 0;
         streaks.set(key, run);
         if (run) streak = consider(streak, run, game, { key });
+        const losses = won ? 0 : (lossStreaks.get(key) || 0) + 1;
+        lossStreaks.set(key, losses);
+        if (losses) lossStreak = consider(lossStreak, losses, game, { key });
         played.set(key, (played.get(key) || 0) + 1);
         ironMan = consider(ironMan, played.get(key), game, { key });
+        if (won) {
+          const season = game.season ?? 1;
+          const seasonKey = season + '|' + key;
+          seasonWins.set(seasonKey, (seasonWins.get(seasonKey) || 0) + 1);
+          seasonBest = consider(seasonBest, seasonWins.get(seasonKey), game, { key, season });
+        }
+        if (!championPools.has(key)) championPools.set(key, new Set());
+        variety = consider(variety, championPools.get(key).add(player.champion).size, game, { key });
       });
       const date = gameDateValue(game.createdAt);
       days.set(date, (days.get(date) || 0) + 1);
@@ -1041,7 +1056,7 @@ window.GoA = window.GoA || {};
         });
       }));
     });
-    return { names, streak, busiestDay, ironMan, upset, peak, eloGain, climbs };
+    return { names, streak, lossStreak, busiestDay, ironMan, upset, peak, eloGain, seasonBest, variety, climbs };
   }
 
   function renderHallOfFame() {
@@ -1055,16 +1070,22 @@ window.GoA = window.GoA || {};
     const name = key => escape(fame.names.get(key) || key);
     const dateLabel = game => escape(new Date(game.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }));
     const teamNames = (game, winners) => game.players.filter(player => (player.team === game.winner) === winners).map(player => escape(player.name)).join(' & ');
-    const card = (title, record, value, detail) => '<div class="records-summary-card records-fame-card"><span>' + title + '</span>' +
+    // The badge index matches the icon's position in Images/HallOfFameBadges.png (3x3 grid, read left to right).
+    const card = (badge, title, record, value, detail) => '<div class="records-summary-card records-fame-card' + (record ? '' : ' records-fame-card--empty') + '">' +
+      '<span class="records-fame-badge" style="background-position:' + (badge % 3) * 50 + '% ' + Math.floor(badge / 3) * 50 + '%" aria-hidden="true"></span>' +
+      '<span>' + title + '</span>' +
       (record ? '<strong>' + value + '</strong><small>' + detail + '</small>' : '<strong>—</strong><small>Not set yet</small>') + '</div>';
-    const { streak, peak, upset, eloGain, busiestDay, ironMan } = fame;
+    const { streak, peak, upset, eloGain, busiestDay, ironMan, seasonBest, variety, lossStreak } = fame;
     const cards = [
-      card('Longest win streak', streak, streak && winCount(streak.value) + ' in a row', streak && name(streak.key) + ' · ' + dateLabel(streak.game)),
-      card('Highest peak Elo', peak, peak && 'Elo ' + peak.value, peak && name(peak.key) + ' · Season ' + peak.season),
-      card('Biggest upset', upset, upset && signed(upset.value) + ' Elo gap', upset && teamNames(upset.game, true) + ' beat ' + teamNames(upset.game, false) + ' · ' + dateLabel(upset.game)),
-      card('Biggest Elo gain', eloGain, eloGain && signed(eloGain.value) + ' Elo', eloGain && name(eloGain.key) + ' · ' + dateLabel(eloGain.game)),
-      card('Most games in one day', busiestDay, busiestDay && gameCount(busiestDay.value), busiestDay && escape(new Date(busiestDay.date + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }))),
-      card('Most games played', ironMan, ironMan && gameCount(ironMan.value), ironMan && name(ironMan.key)),
+      card(0, 'Longest win streak', streak, streak && winCount(streak.value) + ' in a row', streak && name(streak.key) + ' · ' + dateLabel(streak.game)),
+      card(1, 'Highest peak Elo', peak, peak && 'Elo ' + peak.value, peak && name(peak.key) + ' · Season ' + peak.season),
+      card(2, 'Biggest upset', upset, upset && signed(upset.value) + ' Elo gap', upset && teamNames(upset.game, true) + ' beat ' + teamNames(upset.game, false) + ' · ' + dateLabel(upset.game)),
+      card(3, 'Biggest Elo gain', eloGain, eloGain && signed(eloGain.value) + ' Elo', eloGain && name(eloGain.key) + ' · ' + dateLabel(eloGain.game)),
+      card(4, 'Most games in one day', busiestDay, busiestDay && gameCount(busiestDay.value), busiestDay && escape(new Date(busiestDay.date + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }))),
+      card(5, 'Most games played', ironMan, ironMan && gameCount(ironMan.value), ironMan && name(ironMan.key)),
+      card(6, 'Most wins in one season', seasonBest, seasonBest && winCount(seasonBest.value), seasonBest && name(seasonBest.key) + ' · Season ' + seasonBest.season),
+      card(7, 'Most champions played', variety, variety && variety.value + (variety.value === 1 ? ' champion' : ' champions'), variety && name(variety.key)),
+      card(8, 'Longest losing streak', lossStreak, lossStreak && lossStreak.value + (lossStreak.value === 1 ? ' loss' : ' losses') + ' in a row', lossStreak && name(lossStreak.key) + ' · ' + dateLabel(lossStreak.game)),
     ].join('');
     const climbRows = climbLeagues.map(([league]) => {
       const climb = fame.climbs.get(league);

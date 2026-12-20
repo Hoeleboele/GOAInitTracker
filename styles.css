@@ -231,6 +231,10 @@ input  { font-family: inherit; outline: none; }
 .records-dashboard-row, .records-dashboard-game { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line-warm); font-size: 13px; }
 .records-dashboard-row span, .records-dashboard-game time { color: var(--muted); }
 .records-fame-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; }
+.records-fame-card { grid-template-columns: 72px minmax(0, 1fr); align-content: center; column-gap: 14px; row-gap: 4px; }
+.records-fame-card > * { grid-column: 2; }
+.records-fame-card > .records-fame-badge { grid-column: 1; grid-row: 1 / span 3; align-self: center; width: 72px; height: 72px; background: url('Images/HallOfFameBadges.png') no-repeat; background-size: 300% 300%; transform: scale(1.25); }
+.records-fame-card--empty > .records-fame-badge { filter: grayscale(1); opacity: .45; }
 .records-fame-card strong { color: #f3cf70; font-size: 26px; }
 .records-fame-climbs { margin: 0; padding: 0; list-style: none; }
 .records-fame-climb { justify-content: flex-start; }
@@ -450,6 +454,9 @@ input  { font-family: inherit; outline: none; }
   .records-add-player label { grid-column: auto; }
   .records-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .records-summary-card { padding: 12px; }
+  .records-fame-grid { grid-template-columns: minmax(0, 1fr); }
+  .records-fame-card { grid-template-columns: 56px minmax(0, 1fr); }
+  .records-fame-card > .records-fame-badge { width: 56px; height: 56px; }
   .records-fame-card strong { font-size: 20px; }
   .records-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-history-filters button { grid-column: 1 / -1; }
