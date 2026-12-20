@@ -122,6 +122,10 @@ window.GoA = window.GoA || {};
     return champion ? champion.name : id;
   }
 
+  function championBanner(id) {
+    return ' style="--champion-banner:url(\'' + escape(GoA.charAvatarPath(id)) + '\')"';
+  }
+
   function localDateValue() {
     const date = new Date();
     return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
@@ -500,7 +504,7 @@ window.GoA = window.GoA || {};
 
   function masteryRow(id, points, stats) {
     const level = masteryLevels.find(([minimum]) => points >= minimum)?.[1];
-    return '<div class="records-stat records-champion-total records-mastery-row"><img src="' + escape(GoA.charIconPath(id)) +
+    return '<div class="records-stat records-champion-total records-mastery-row records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) +
       '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + (level ? 'Level ' + level : 'No mastery badge') + '</small>' +
       (stats ? '<small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small>' : '') + '</span>' +
       '<span class="records-mastery-display"><span class="records-mastery-badge records-mastery-badge--' + (level || 'unplayed') +
@@ -897,7 +901,7 @@ window.GoA = window.GoA || {};
     const accent = dashboardAccents[preferredAccent] || (championData ? championData.accent : '#d2a655');
     const lineupItems = dashboardLineupSlots.map(([slot, label]) => {
       const id = preferredLineup[slot];
-      return id && GoA.charData(id) ? '<li><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><small>' + label +
+      return id && GoA.charData(id) ? '<li class="records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><small>' + label +
         '</small><strong>' + escape(championName(id)) + '</strong></span></li>' : '';
     }).filter(Boolean).join('');
     content.innerHTML =
@@ -1186,7 +1190,7 @@ window.GoA = window.GoA || {};
       const isOwnPlayer = ownPlayer && player.key === ownPlayer;
       return '<details class="records-stat' + (isOwnPlayer ? ' records-stat--self' : '') + sampleClass(player.games) + '"><summary' + sampleTitle(player.games) + '><span class="records-stat-player">' + leagueBadge(league, true) +
         '<span><strong>' + escape(player.name) + '</strong>' + (isOwnPlayer ? ' <span class="records-stat-self-label">You</span>' : '') +
-        '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') +
+        '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div class="records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') +
         '<button type="button" class="btn btn-sm btn-ghost records-view-dashboard" data-view-dashboard="' + escape(player.key) + '">View dashboard →</button></div></details>';
     }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>' + emptyText + '</p></div>';
 
@@ -1211,10 +1215,10 @@ window.GoA = window.GoA || {};
     const unplayed = GoA.CHARACTERS.filter(champion => !champions.has(champion.id) && hasRole(champion.id))
       .sort((first, second) => first.name.localeCompare(second.name));
     const unplayedSection = games.length && unplayed.length ? '<details class="records-unplayed"><summary>Never played (' + unplayed.length + ')</summary><div class="records-unplayed-grid">' +
-      unplayed.map(champion => '<span><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt="">' + escape(champion.name) + '</span>').join('') + '</div></details>' : '';
+      unplayed.map(champion => '<span class="records-champion-banner"' + championBanner(champion.id) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt="">' + escape(champion.name) + '</span>').join('') + '</div></details>' : '';
     element('recordsChampionStatsList').innerHTML = championStandings.length
       ? roleSummary + '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div><div class="records-champion-standings">' + championStandings.map(champion =>
-        '<div class="records-stat records-champion-total' + sampleClass(champion.stats.games) + '"' + sampleTitle(champion.stats.games) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + record(champion.stats.wins, champion.stats.games) +
+        '<div class="records-stat records-champion-total records-champion-banner' + sampleClass(champion.stats.games) + '"' + sampleTitle(champion.stats.games) + championBanner(champion.id) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + record(champion.stats.wins, champion.stats.games) +
         ' · picked in ' + percentage(champion.stats.games, games.length) + ' of games</small><em class="records-champion-tile-games">' + gameCount(champion.stats.games) + '</em></span><b>' + percentage(champion.stats.wins, champion.stats.games) + '</b></div>').join('') + '</div>' + unplayedSection
       : (roles.length && games.length ? roleSummary + '<div class="records-empty"><h3>No ' + escape(roles.join(matchAll ? ' + ' : ' or ')) + ' champions played</h3><p>Try other roles.</p></div>' + unplayedSection
         : '<div class="records-empty"><h3>No champion stats yet</h3><p>' + emptyText + '</p></div>');
