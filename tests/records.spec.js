@@ -239,6 +239,11 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
   await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveAttribute('data-dashboard-game', 'new-season');
   await page.selectOption('#dashboardSeason', '1');
   await expect(rating).toHaveText('Rating: Elo 890');
+  await page.click('#homeTab');
+  await page.locator('#recordsSeasonArchive').getByRole('button', { name: 'Leaderboard' }).click();
+  await expect(page.locator('#recordsStatsList summary strong')).toHaveText(['Alice', 'Bob']);
+  await expect(page.locator('#recordsStatsList .records-league')).toHaveText(['Gold', 'Iron']);
+  await expect(page.locator('#recordsStatsList summary small')).toHaveText([/3 wins \/ 3 games/, /0 wins \/ 3 games/]);
 });
 
 test('editing the game of the day reorders history and Elo across lineups', async ({ page }) => {
@@ -1551,8 +1556,8 @@ test("copying a match creates a new game with its lineup and today's date", asyn
       return route.fulfill({ json: { playerNames: ['Alice', 'Bob', 'Carol', 'Diane'], added: false } });
     }
     if (request.method() === 'POST' && url.pathname.endsWith('/games')) {
-      const { playedOn, ...data } = request.postDataJSON();
-      createdGame = { ...data, id: 'copy', createdAt: playedOn + 'T12:00:00.000Z' };
+      const { playedOn, actorName, ...data } = request.postDataJSON();
+      createdGame = { ...data, id: 'copy', createdAt: playedOn + 'T12:00:00.000Z', recordedBy: actorName };
       return route.fulfill({ status: 201, json: createdGame });
     }
     return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Bob', 'Carol', 'Diane'], games: createdGame ? [createdGame, game] : [game] } });
@@ -1591,7 +1596,9 @@ test("copying a match creates a new game with its lineup and today's date", asyn
     winType: 'push',
     players: game.players,
     createdAt: today + 'T12:00:00.000Z',
+    recordedBy: 'Alice',
   });
+  await expect(page.locator('[data-game-id="copy"]').getByText('Recorded by Alice')).toBeVisible();
 });
 
 test('recording a game fills the game of the day and picks players, champions, and teams quickly', async ({ page }) => {
@@ -2282,9 +2289,66 @@ test('dashboard share link copies a token URL that opens only a read-only dashbo
   await expect(page.locator('.records-dashboard-filters')).toBeHidden();
 });
 
+test('only the player’s own dashboard celebrates new challenges and mastery, once across visits', async ({ page }) => {
+  const game = index => ({
+    id: 'win-' + index, season: 1, createdAt: `2026-06-0${index}T12:00:00.000Z`, winner: 'blue', winType: 'kills',
+    players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+  });
+  const games = [game(1), game(2)];
+  const claimed = new Set();
+  await page.route('**/api/groups**', route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.endsWith('/players')) return route.fulfill({ json: { playerNames: ['Alice', 'Bob'] } });
+    if (pathname.endsWith('/dashboard-celebrations')) {
+      const { name, achievements } = request.postDataJSON();
+      expect(name).toBe('Alice');
+      const unseen = achievements.filter(id => !claimed.has(id));
+      unseen.forEach(id => claimed.add(id));
+      return route.fulfill({ json: { unseen } });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Bob'], games } });
+  });
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  const join = async () => {
+    await page.fill('#nameInput', 'Alice');
+    await page.click('#btnRecords');
+    await page.fill('#groupCodeInput', 'ABCDEFGH');
+    await page.click('#joinGroupForm button');
+  };
+  await join();
+  await page.click('#statsTab');
+  await page.locator('#recordsStatsList summary').getByRole('button', { name: 'Bob', exact: true }).click();
+  expect(claimed.size).toBe(0);
+  const celebrations = page.locator('#dashboardCelebrations');
+  await expect(celebrations).toBeEmpty();
+  await page.selectOption('#dashboardPlayer', 'alice');
+  await expect(celebrations).toContainText('On fire I');
+  await expect(celebrations).toContainText('Arien · Level I');
+  await expect(celebrations.locator('.records-celebration')).toHaveCSS('animation-name', 'records-celebrate');
+
+  await page.reload();
+  await join();
+  const check = page.waitForResponse('**/dashboard-celebrations');
+  await page.click('#dashboardTab');
+  expect(await (await check).json()).toEqual({ unseen: [] });
+  await expect(celebrations).toBeEmpty();
+
+  games.push(game(3), game(4), game(5));
+  await page.click('#homeTab');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('#refreshRecords');
+  await expect(page.locator('#recordsTotalGames')).toHaveText('5');
+  await page.click('#dashboardTab');
+  await expect(celebrations).toContainText('Comfort pick');
+  await expect(celebrations).toContainText('Arien · Level II');
+  await expect(celebrations.getByText('Arien · Level I', { exact: true })).toHaveCount(0);
+  await expect(celebrations.locator('.records-celebration')).toHaveCSS('animation-name', 'none');
+});
+
 test('history and stats share a season filter, group days, page results and filter by lineup', async ({ page }) => {
   const seasonOne = Array.from({ length: 22 }, (_, index) => ({
-    id: 's1-' + (index + 1), season: 1, createdAt: `2026-05-${String(index + 1).padStart(2, '0')}T12:00:00.000Z`, winner: 'blue', winType: 'kills',
+    id: 's1-' + (index + 1), season: 1, createdAt: `2026-05-${String(index + 1).padStart(2, '0')}T12:00:00.000Z`, winner: 'blue', winType: 'kills', recordedBy: 'Bob',
     players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
   }));
   const games = [
@@ -2322,8 +2386,13 @@ test('history and stats share a season filter, group days, page results and filt
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(1);
   await page.selectOption('#historyTeamSizeFilter', '');
   await expect(page.locator('#historyWithFilter')).toBeDisabled();
-  await page.locator('[data-game-id="s2-a"] [data-filter-player="Alice"]').click();
-  await expect(page.locator('#historyPlayerFilter')).toHaveValue('Alice');
+  await page.locator('[data-game-id="s2-a"]').getByRole('button', { name: 'Bob', exact: true }).click();
+  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('bob');
+  await expect(page.locator('#dashboardSeason')).toHaveValue('2');
+  await page.click('#historyTab');
+  await expect(page.locator('#historyPlayerFilter')).toHaveValue('');
+  await page.fill('#historyPlayerFilter', 'Alice');
   await page.selectOption('#historyWithFilter', 'with:carol');
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveAttribute('data-game-id', 's2-a');
   await page.selectOption('#historyWithFilter', 'against:carol');
@@ -2333,7 +2402,13 @@ test('history and stats share a season filter, group days, page results and filt
   await expect(page.locator('#historyChampionFilter')).toHaveValue('cutter');
   await page.click('#clearHistoryFilters');
 
-  await page.selectOption('#recordsPeriodSeason', '1');
+  await page.click('#homeTab');
+  await page.locator('#recordsSeasonArchive').getByRole('button', { name: 'Matches' }).click();
+  await expect(page.locator('#recordsArchiveNotice')).toHaveText('Season 1 archive · Read-only');
+  const archived = page.locator('[data-game-id="s1-22"]');
+  await expect(archived.getByText('Recorded by Bob')).toBeVisible();
+  await expect(archived.getByRole('button', { name: 'Edit game' })).toHaveCount(0);
+  await expect(archived.getByRole('button', { name: 'Copy game' })).toBeVisible();
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(20);
   await expect(page.locator('[data-game-id="s1-22"] .records-match-elo')).toHaveText([/^\+\d+$/, /^−\d+$/]);
   await expect(page.locator('[data-game-id="s1-3"] .records-match-elo')).toHaveCount(0);
@@ -2342,7 +2417,8 @@ test('history and stats share a season filter, group days, page results and filt
   await page.getByRole('button', { name: 'Show more (2 left)' }).click();
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(22);
 
-  await page.click('#statsTab');
+  await page.click('#homeTab');
+  await page.locator('#recordsSeasonArchive').getByRole('button', { name: 'Leaderboard' }).click();
   await expect(page.locator('#recordsStatsList summary strong')).toHaveText(['Alice', 'Bob']);
   await page.selectOption('#recordsPeriodSeason', 'all');
   await expect(page.locator('#toggleRecordsFilters')).toHaveText('Filters (1)');
@@ -2354,8 +2430,7 @@ test('history and stats share a season filter, group days, page results and filt
   await page.selectOption('#recordsPeriodSeason', '2');
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' }).locator('.records-league')).toHaveText('Placement 2/3');
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Alice' })).toContainText('1 wins / 2 games');
-  await page.locator('#recordsStatsList summary', { hasText: 'Carol' }).click();
-  await page.getByRole('button', { name: 'View dashboard →' }).click();
+  await page.locator('#recordsStatsList summary').getByRole('button', { name: 'Carol', exact: true }).click();
   await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#dashboardPlayer')).toHaveValue('carol');
   await expect(page.locator('#recordsPeriodFilters')).toBeHidden();

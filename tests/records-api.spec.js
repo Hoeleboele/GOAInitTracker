@@ -28,7 +28,13 @@ async function withRecordsApi(run, env = {}) {
               const data = documents.get(code);
               return { exists: !!data, get: field => data && data[field] };
             },
-            collection() {
+            collection(name) {
+              if (name !== 'games') return {
+                doc(id) {
+                  const key = `${code}/${name}/${id}`;
+                  return { code: key, async get() { return { get: field => documents.get(key)?.[field] }; } };
+                },
+              };
               const allGames = async () => ({ docs: (games.get(code) || []).flatMap((data, index) => data ? [{
                 id: String(index), ref: { id: String(index), code, gameId: String(index) }, data: () => data,
               }] : []) });
@@ -148,7 +154,7 @@ test('creator permissions protect roster management and removal preserves games'
     expect((await call('/ABCDEFGH')).data.dashboardPreferences).toEqual([
       { name: 'Bob', champion: 'bain', accent: 'auto', lineup: { main: '', backup: '', learning: '' } },
     ]);
-    await call('/ABCDEFGH/games', { winner: 'blue', winType: 'kills', players: [
+    await call('/ABCDEFGH/games', { actorName: ' h o s t ', winner: 'blue', winType: 'kills', players: [
       { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
     ] });
     const original = games.get('ABCDEFGH')[0];
@@ -213,7 +219,7 @@ test('creator permissions protect roster management and removal preserves games'
     expect((await call('/LEGACY33/players', { name: ' aLICe smith ' })).data.added).toBe(false);
     expect((await call('/LEGACY33/players', { name: ' c arol ', actorName: 'bob' })).data.playerNames).toEqual(['Alicesmith', 'Bob', 'Carol']);
     expect((await call('/LEGACY33/players', { name: ' 2 fast ', actorName: 'bob' })).data.playerNames).toContain('2fast');
-    const duplicate = { winner: 'blue', winType: 'kills', players: [
+    const duplicate = { actorName: 'Bob', winner: 'blue', winType: 'kills', players: [
       { name: 'alice smith', champion: 'arien', team: 'blue' }, { name: 'ALICESMITH', champion: 'bain', team: 'orange' },
     ] };
     expect((await call('/LEGACY33/games', duplicate)).status).toBe(400);
@@ -240,7 +246,7 @@ test('creator permissions protect roster management and removal preserves games'
     const tooMany = { ...backup, games: Array.from({ length: 1001 }, (_, index) => ({ ...backup.games[0], id: String(index) })) };
     expect((await call('/ABCDEFGH/backup', tooMany, {}, 'PUT')).status).toBe(400);
     expect(JSON.stringify({ documents: documents.get('ABCDEFGH'), games: games.get('ABCDEFGH') })).toBe(before);
-    await call('/ABCDEFGH/games', { winner: 'orange', winType: 'push', players: backup.games[0].players });
+    await call('/ABCDEFGH/games', { actorName: 'Bob', winner: 'orange', winType: 'push', players: backup.games[0].players });
     const creatorHash = documents.get('ABCDEFGH').creatorTokenHash;
     const creatorNames = documents.get('ABCDEFGH').creatorNames;
     const restored = await call('/ABCDEFGH/backup', backup, {}, 'PUT');
@@ -278,11 +284,11 @@ test('creator permissions protect roster management and removal preserves games'
 });
 
 test('season rollover requires the owner token, preserves game seasons, and only undoes an empty rollover', async () => {
-  await withRecordsApi(async ({ call, games }) => {
+  await withRecordsApi(async ({ call, games, origin }) => {
     const code = '/ABCDEFGH';
     const { data: { creatorToken } } = await call('', { code: code.slice(1), name: 'Host' });
     const auth = { 'X-Creator-Token': creatorToken };
-    const match = { winner: 'blue', winType: 'kills', playedOn: '2026-03-01', players: [
+    const match = { actorName: ' a l i c e ', winner: 'blue', winType: 'kills', playedOn: '2026-03-01', players: [
       { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
     ] };
     const season = (action, expectedSeason, headers = auth) =>
@@ -293,18 +299,25 @@ test('season rollover requires the owner token, preserves game seasons, and only
 
     // Games saved before the seasons feature have no season field.
     const legacy = (await call(code + '/games', match)).data;
+    expect(legacy.recordedBy).toBe('Alice');
     delete games.get('ABCDEFGH')[0].season;
     expect((await season('end', 1, {})).status).toBe(403);
     expect((await season('end', 1.5)).status).toBe(400);
     expect((await season('end', 1)).data).toEqual({ currentSeason: 2, canUndoSeasonEnd: true });
+    const edit = { ...match, playedOn: '2026-12-01', actorName: 'Host', recordedBy: 'Host' };
+    expect((await call(code + '/games/' + legacy.id, edit, {}, 'PUT')).status).toBe(409);
     expect((await season('end', 1)).status).toBe(409);
     expect((await season('undo', 2, {})).status).toBe(403);
     expect((await season('undo', 2)).data).toEqual({ currentSeason: 1, canUndoSeasonEnd: false });
     expect((await call(code, undefined, auth)).data).toMatchObject({ currentSeason: 1, canManageSeasons: true, games: [{ id: legacy.id }] });
+    expect((await call(code + '/games/' + legacy.id, edit, {}, 'PUT')).data)
+      .toMatchObject({ createdAt: '2026-12-01T12:00:00.000Z', recordedBy: 'Alice' });
 
     await season('end', 1);
-    expect((await call(code + '/games/' + legacy.id, { ...match, playedOn: '2026-12-01' }, {}, 'PUT')).data.season).toBeUndefined();
+    expect((await call(code + '/games/' + legacy.id, edit, {}, 'PUT')).status).toBe(409);
     expect((await call(code)).data.canUndoSeasonEnd).toBe(true);
+    expect((await call(code + '/games', { ...match, actorName: undefined })).status).toBe(400);
+    expect((await call(code + '/games', { ...match, actorName: 'Stranger' })).status).toBe(403);
     const saved = await call(code + '/games', match);
     expect(saved.data.season).toBe(2);
     expect((await call(code + '/games/' + saved.data.id, { ...match, playedOn: '2026-02-01' }, {}, 'PUT')).data.season).toBe(2);
@@ -312,7 +325,15 @@ test('season rollover requires the owner token, preserves game seasons, and only
     expect((await season('end', 2)).data).toEqual({ currentSeason: 3, canUndoSeasonEnd: true });
 
     const { data: backup } = await call(code + '/backup');
-    expect(backup).toMatchObject({ currentSeason: 3, games: [{ id: legacy.id }, { id: saved.data.id, season: 2 }] });
+    expect(backup).toMatchObject({ currentSeason: 3, games: [{ id: legacy.id, recordedBy: 'Alice' }, { id: saved.data.id, season: 2, recordedBy: 'Alice' }] });
+    expect((await call(code + '/backup', { ...backup, games: [] }, auth, 'PUT')).status).toBe(409);
+    expect((await call(code + '/backup', { ...backup, currentSeason: 2 }, auth, 'PUT')).status).toBe(409);
+    expect((await call(code + '/backup', { ...backup, games: backup.games.map(game => ({ ...game, recordedBy: 'Host' })) }, auth, 'PUT')).status).toBe(409);
+    expect((await call(code + '/backup', backup, auth, 'PUT')).status).toBe(200);
+    expect((await call(code + '/backup')).data).toEqual(backup);
+    const adminHeaders = { Authorization: 'Bearer ' + 'x'.repeat(32) };
+    const deleteArchived = await fetch(origin + '/api/admin/groups' + code + '/games/' + legacy.id, { method: 'DELETE', headers: adminHeaders });
+    expect(deleteArchived.status).toBe(409);
     const destination = '/NEWHOME2';
     const created = await call('', { code: destination.slice(1), name: 'Owner' });
     const destinationAuth = { 'X-Creator-Token': created.data.creatorToken };
@@ -321,6 +342,21 @@ test('season rollover requires the owner token, preserves game seasons, and only
     expect((await call(destination + '/backup', backup, destinationAuth, 'PUT')).data)
       .toMatchObject({ currentSeason: 3, canUndoSeasonEnd: false, games: backup.games });
     expect((await call(destination + '/backup')).data).toEqual(backup);
+  }, { ADMIN_TOKEN: 'x'.repeat(32) });
+});
+
+test('dashboard celebrations only return newly claimed achievements for each group member', async () => {
+  await withRecordsApi(async ({ call }) => {
+    await call('', { code: 'ABCDEFGH', name: 'Alice' });
+    await call('/ABCDEFGH/players', { name: 'Bob', actorName: 'Alice' });
+    const claim = (name, achievements) => call('/ABCDEFGH/dashboard-celebrations', { name, achievements });
+    const first = ['challenge:on-fire-1', 'mastery:arien:1'];
+    expect((await claim('Stranger', first)).status).toBe(403);
+    expect((await claim('Alice', ['mastery:arien:6'])).status).toBe(400);
+    expect((await claim(' a l i c e ', [...first, first[0]])).data.unseen).toEqual(first);
+    expect((await claim('ALICE', first)).data.unseen).toEqual([]);
+    expect((await claim('Alice', [...first, 'mastery:arien:2'])).data.unseen).toEqual(['mastery:arien:2']);
+    expect((await claim('Bob', first)).data.unseen).toEqual(first);
   });
 });
 
@@ -388,7 +424,7 @@ test('dashboard share links are member-only, hide the group code, and are revoke
     };
     await call('', { code: 'ABCDEFGH', name: 'Host' });
     await call('/ABCDEFGH/players', { name: 'Alice', actorName: 'Host' });
-    await call('/ABCDEFGH/games', { winner: 'blue', winType: 'kills', players: [
+    await call('/ABCDEFGH/games', { actorName: 'Host', winner: 'blue', winType: 'kills', players: [
       { name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' },
     ] });
     await call('/ABCDEFGH/dashboard-preference', { name: 'Alice', champion: 'brogan' }, {}, 'PUT');

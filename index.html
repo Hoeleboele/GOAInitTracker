@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=9903554f6b72" />
+  <link rel="stylesheet" href="styles.css?v=85a1cea19d62" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -268,7 +268,7 @@
         <div class="records-tools">
           <details id="recordsSeasonControls" hidden>
             <summary>Manage seasons</summary>
-            <p>Ending this season starts the next one and resets Elo and placements for everyone. Past games stay in their season.</p>
+            <p>Ending this season archives its matches and standings as read-only, then starts the next season with fresh Elo and placements.</p>
             <button type="button" class="btn btn-sm btn-secondary" id="endSeason">End season</button>
             <button type="button" class="btn btn-sm btn-ghost" id="undoSeason" hidden>Undo season end</button>
           </details>
@@ -277,7 +277,7 @@
             <p>Download games, seasons and player names as a JSON file (up to 1,000 games).</p>
             <button type="button" class="btn btn-sm btn-secondary" id="exportGroupBackup">Download backup</button>
             <div id="importGroupBackupControls">
-              <p>Restoring replaces this group's games and player names. Only the original creator can restore a different current season. Group code and creator access stay unchanged.</p>
+              <p>Restoring replaces games and player names without changing archived matches. Only the original creator can restore a later current season. Group code and creator access stay unchanged.</p>
               <label for="importGroupBackup">Backup file</label>
               <input id="importGroupBackup" type="file" accept=".json,application/json" />
               <button type="button" class="btn btn-sm btn-secondary" id="restoreGroupBackup">Restore backup</button>
@@ -313,6 +313,10 @@
             <div class="records-summary-card records-summary-orange"><span>Orange win rate</span><strong id="recordsOrangeRate">—</strong><small id="recordsOrangeWins">0 wins</small></div>
             <div class="records-summary-card"><span>Most-played champion</span><strong id="recordsMostPlayedChampion">No games yet</strong><small id="recordsMostPlayedCount"></small></div>
           </div>
+          <section id="recordsSeasonArchive" aria-labelledby="recordsSeasonArchiveTitle" hidden>
+            <h2 id="recordsSeasonArchiveTitle" class="records-home-heading">Season archive</h2>
+            <ul id="recordsArchivedSeasons" class="records-archive-list"></ul>
+          </section>
           <div id="recordsHomeRecent"></div>
         </div>
         <div id="recordsPeriodFilters" class="records-period-filters" hidden>
@@ -322,6 +326,7 @@
             <label>Time range<select id="recordsPeriodRange"><option value="all">All time</option><option value="month">Last 30 days</option><option value="recent">Last 10 games</option></select></label>
           </div>
         </div>
+        <p id="recordsArchiveNotice" class="records-dashboard-hint" hidden></p>
         <div id="recordsHistory" hidden>
           <div id="historyFilters" class="records-history-filters records-collapsible-filters">
             <label>Player<input id="historyPlayerFilter" type="search" placeholder="Search player" /></label>
@@ -336,6 +341,7 @@
         </div>
         <div id="recordsDashboard" hidden>
           <div class="records-dashboard-controls records-dashboard-filters"><label id="dashboardPlayerField">Player<select id="dashboardPlayer"><option value="">Select a recorded player</option></select></label><label>Season<select id="dashboardSeason"></select></label><label>Time range<select id="dashboardRange"><option value="all">All time</option><option value="month">Last 30 days</option><option value="recent">Last 10 games</option></select></label><button class="btn btn-sm btn-ghost records-dashboard-share" id="copyDashboardLink" type="button" hidden>Copy share link</button></div>
+          <div id="dashboardCelebrations" class="records-celebrations" role="status"></div>
           <div id="recordsDashboardContent"></div>
           <dialog id="dashboardSettings" class="records-modal" aria-labelledby="dashboardSettingsTitle">
             <form method="dialog">
@@ -427,6 +433,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=19fc10e9793a"></script>
+  <script src="js/records.js?v=99e1016d8b91"></script>
 </body>
 </html>

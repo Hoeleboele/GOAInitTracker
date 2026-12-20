@@ -20,6 +20,7 @@ window.GoA = window.GoA || {};
   const dashboardViews = [['overview', 'Overview'], ['champions', 'Champions'], ['players', 'Players'], ['trends', 'Trends'], ['challenges', 'Challenges']];
   const dashboardAccents = { blue: '#60a5fa', teal: '#2dd4bf', violet: '#a78bfa', red: '#fb7185', gold: '#fbbf24' };
   const dashboardLineupSlots = [['main', 'Main'], ['backup', 'Backup'], ['learning', 'Learning']];
+  const celebrationClaims = new Map();
   let pendingRequest = null;
 
   function status(message, error) {
@@ -41,6 +42,7 @@ window.GoA = window.GoA || {};
 
   function selectView(view) {
     if (view === 'entry') {
+      element('dashboardCelebrations').replaceChildren();
       element('playerStatsSort').value = 'elo';
       const hasName = !!normalizeName(GoA.getPlayerName());
       element('joinGroup').textContent = hasName ? 'Open group' : 'View as spectator';
@@ -56,6 +58,7 @@ window.GoA = window.GoA || {};
     if (view === 'form') element('recordSaveBar').append(feedback);
     else if (feedback.previousElementSibling !== gameForm) gameForm.after(feedback);
     status('');
+    if (view === 'group') checkDashboardCelebrations();
   }
 
   function creatorToken(code) {
@@ -174,11 +177,16 @@ window.GoA = window.GoA || {};
     const change = eloChanges.get(game.id)?.get(playerKey(player.name));
     const placementGame = change == null ? placementGameNumbers.get(game.id)?.get(playerKey(player.name)) : null;
     return '<span class="records-match-player"><img src="' + escape(GoA.charIconPath(player.champion)) + '" alt=""><span>' +
-      '<button type="button" class="records-match-link" data-filter-player="' + escape(player.name) + '" title="Show games with ' + escape(player.name) + '">' + escape(player.name) + '</button>' +
+      dashboardLink(player.name, game.season ?? 1) +
       (change == null ? '' : ' <span class="records-match-elo ' + (change > 0 ? 'up' : 'down') + '" title="Elo change">' + signed(change) + '</span>') +
       '<small><button type="button" class="records-match-link" data-filter-champion="' + escape(player.champion) + '" title="Show games with ' + escape(championName(player.champion)) + '">' + escape(championName(player.champion)) + '</button></small>' +
       (placementGame == null ? '' : '<small class="records-match-placement">Placement game ' + placementGame + '/' + placementGames + '</small>') +
       '</span></span>';
+  }
+
+  function dashboardLink(name, season) {
+    return '<button type="button" class="records-match-link" data-view-dashboard="' + escape(playerKey(name)) +
+      '" data-dashboard-season="' + season + '" title="Open dashboard for ' + escape(name) + '">' + escape(name) + '</button>';
   }
 
   // Lightning-bolt divider points (x%, y%) between slices, ordered top to bottom
@@ -223,7 +231,11 @@ window.GoA = window.GoA || {};
     const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
     const dayLabel = game.dayNumber == null ? '' : dayGameLabel(game.dayNumber);
     const dateText = groupedByDay ? dayLabel : dateLabel + (dayLabel ? ' · ' + dayLabel : '');
-    return '<article class="records-match" ' + idAttribute + '="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span>' + (dateText ? '<time datetime="' + escape(game.createdAt) + '">' + escape(dateText) + '</time>' : '') + (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button><button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button></div>') + '</div><div class="records-match-teams">' + teams + '</div></article>';
+    return '<article class="records-match" ' + idAttribute + '="' + escape(game.id) + '" tabindex="-1"><div class="records-match-meta"><span>' + escape(winLabels[game.winType] || game.winType) + ' victory</span>' + (dateText ? '<time datetime="' + escape(game.createdAt) + '">' + escape(dateText) + '</time>' : '') +
+      '<span class="records-match-attribution">Recorded by ' + escape(game.recordedBy || 'unknown') + '</span>' +
+      (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button>' +
+        (archivedGame(game) ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button>') +
+        '</div>') + '</div><div class="records-match-teams">' + teams + '</div></article>';
   }
 
   function renderHomeRecent(games) {
@@ -329,6 +341,7 @@ window.GoA = window.GoA || {};
   const winRate = (wins, games) => Math.round(wins / games * 100) + '%';
   const currentSeason = () => group.currentSeason ?? 1;
   const seasonGames = season => group.games.filter(game => (game.season ?? 1) === season);
+  const archivedGame = game => (game.season ?? 1) < currentSeason();
   const placementEloByWins = [890, 950, 1050, 1100];
   const placementGames = placementEloByWins.length - 1;
   const startingRating = () => ({ score: 1000, games: 0, placementWins: 0, history: [] });
@@ -496,7 +509,7 @@ window.GoA = window.GoA || {};
     const select = element('recordsPeriodSeason');
     select.innerHTML = Array.from({ length: activeSeason }, (_, index) => {
       const number = activeSeason - index;
-      return '<option value="' + number + '">Season ' + number + (index === 0 ? ' (current)' : '') + '</option>';
+      return '<option value="' + number + '">Season ' + number + (index === 0 ? ' (current)' : ' (archived)') + '</option>';
     }).join('') + '<option value="all">All seasons</option>';
     select.value = String(periodSeason());
   }
@@ -507,7 +520,11 @@ window.GoA = window.GoA || {};
 
   function updateFiltersToggle() {
     if (!group) return;
-    let count = (periodSeason() !== currentSeason() ? 1 : 0) + (element('recordsPeriodRange').value !== 'all' ? 1 : 0);
+    const season = periodSeason();
+    const archiveNotice = element('recordsArchiveNotice');
+    archiveNotice.hidden = !['history', 'stats', 'champions'].includes(activeRecordTab) || !(season < currentSeason());
+    archiveNotice.textContent = archiveNotice.hidden ? '' : 'Season ' + season + ' archive · Read-only';
+    let count = (season !== currentSeason() ? 1 : 0) + (element('recordsPeriodRange').value !== 'all' ? 1 : 0);
     if (activeRecordTab === 'history') {
       const filters = historyFilterValues();
       count += ['playerQuery', 'withFilter', 'champion', 'teamSize', 'winType', 'winner'].filter(key => filters[key]).length;
@@ -756,6 +773,67 @@ window.GoA = window.GoA || {};
           Number(!!second.unlocked) - Number(!!first.unlocked) || new Date(second.unlocked) - new Date(first.unlocked));
         return '<h4>' + escape(title) + '</h4><ul class="records-challenges">' + entries.map(challengeCard).join('') + '</ul>';
       }).join('');
+  }
+
+  function ownDashboardKey() {
+    const player = playerKey(GoA.getPlayerName());
+    return group && !group.spectator && !group.shared && activeRecordTab === 'dashboard' &&
+      !element('records').hidden && !element('recordsGroup').hidden && player && element('dashboardPlayer').value === player
+      ? JSON.stringify([group.code, player]) : null;
+  }
+
+  function showDashboardCelebrations(key) {
+    const claim = celebrationClaims.get(key);
+    if (key !== ownDashboardKey() || !claim?.items) return;
+    celebrationClaims.delete(key);
+    if (!claim.items.length) return;
+    element('dashboardCelebrations').innerHTML = '<div class="records-celebration"><strong>New achievements</strong><ul>' +
+      claim.items.map(({ art, title, detail }) => '<li>' + art + '<span><small>' + title + '</small><strong>' + escape(detail) + '</strong></span></li>').join('') +
+      '</ul><button type="button" class="btn btn-sm btn-ghost" id="dismissDashboardCelebrations">Dismiss</button></div>';
+  }
+
+  async function checkDashboardCelebrations() {
+    const key = ownDashboardKey();
+    if (!key) return;
+    if (celebrationClaims.has(key)) { showDashboardCelebrations(key); return; }
+    const player = element('dashboardPlayer').value;
+    const challenges = challengeProgress(group.games, player).flatMap(([, entries]) => entries).filter(entry => entry.unlocked);
+    const mastery = championMastery(group.games, player);
+    const levels = Array.from(mastery).filter(([id]) => GoA.charData(id)).map(([id, points]) => [
+      id, masteryLevels.length - masteryLevels.findIndex(([minimum]) => points >= minimum),
+    ]);
+    const achievements = [
+      ...challenges.map(({ id }) => 'challenge:' + id),
+      ...levels.flatMap(([id, level]) => Array.from({ length: level }, (_, index) => 'mastery:' + id + ':' + (index + 1))),
+    ];
+    if (!achievements.length) return;
+    const claim = {};
+    celebrationClaims.set(key, claim);
+    try {
+      const { unseen } = await request('/api/groups/' + encodeURIComponent(group.code) + '/dashboard-celebrations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: GoA.getPlayerName(), achievements }),
+      });
+      if (!Array.isArray(unseen)) throw new Error('Could not read dashboard celebrations. Try opening your dashboard again.');
+      const fresh = new Set(unseen);
+      claim.items = [
+        ...challenges.filter(({ id }) => fresh.has('challenge:' + id)).map(({ id, name }) => ({
+          art: challengeBadge(id, name + ' badge'), title: 'Challenge unlocked', detail: name,
+        })),
+        ...levels.filter(([id, level]) => fresh.has('mastery:' + id + ':' + level)).map(([id, level]) => {
+          const label = masteryLevels[masteryLevels.length - level][1];
+          return {
+            art: '<span class="records-mastery-badge records-mastery-badge--' + label + '" aria-hidden="true"></span>',
+            title: 'Champion mastery rank up', detail: championName(id) + ' · Level ' + label,
+          };
+        }),
+      ];
+      if (claim.items.length) showDashboardCelebrations(key);
+      else celebrationClaims.delete(key);
+    } catch (error) {
+      celebrationClaims.delete(key);
+      if (key === ownDashboardKey()) status(error.message, true);
+    }
   }
 
   // Elo bars start at the top of Wood league so a 1000 Elo player isn't shown as nearly Gold.
@@ -1155,6 +1233,13 @@ window.GoA = window.GoA || {};
 
   function renderGroup() {
     element('recordsSeason').textContent = 'Season ' + currentSeason();
+    element('recordsSeasonArchive').hidden = currentSeason() === 1;
+    element('recordsArchivedSeasons').innerHTML = Array.from({ length: currentSeason() - 1 }, (_, index) => {
+      const season = currentSeason() - 1 - index;
+      return '<li><strong>Season ' + season + '</strong>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-archive-tab="stats" data-season="' + season + '">Leaderboard</button>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-archive-tab="history" data-season="' + season + '">Matches</button></li>';
+    }).join('');
     element('recordsSeasonControls').hidden = group.spectator || !group.canManageSeasons;
     element('undoSeason').hidden = !group.canUndoSeasonEnd;
     element('recordsSpectatorNotice').hidden = !group.spectator;
@@ -1271,7 +1356,7 @@ window.GoA = window.GoA || {};
       const label = (season === 'all' ? 'Season ' + ratingSeason + ' ' : '') + (isPlaced(player.rating) ? leagueName(league) : ratingLabel(player.rating));
       const isOwnPlayer = ownPlayer && player.key === ownPlayer;
       return '<details class="records-stat' + (isOwnPlayer ? ' records-stat--self' : '') + sampleClass(player.games) + '"><summary' + sampleTitle(player.games) + '><span class="records-stat-player">' + leagueBadge(league, true) +
-        '<span><strong>' + escape(player.name) + '</strong>' + (isOwnPlayer ? ' <span class="records-stat-self-label">You</span>' : '') +
+        '<span><strong>' + dashboardLink(player.name, ratingSeason) + '</strong>' + (isOwnPlayer ? ' <span class="records-stat-self-label">You</span>' : '') +
         '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div class="records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') +
         '<button type="button" class="btn btn-sm btn-ghost records-view-dashboard" data-view-dashboard="' + escape(player.key) + '">View dashboard →</button></div></details>';
     }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>' + emptyText + '</p></div>';
@@ -1598,8 +1683,8 @@ window.GoA = window.GoA || {};
     const target = group;
     const season = currentSeason();
     const message = action === 'end'
-      ? 'End Season ' + season + ' and start Season ' + (season + 1) + '? Everyone starts unranked with 0/' + placementGames + ' placements. You can undo this until the first game is recorded in the new season.'
-      : 'Undo the end of Season ' + (season - 1) + '? Its Elo and placements will be restored.';
+      ? 'End Season ' + season + ' and start Season ' + (season + 1) + '? Its matches and leaderboard will be archived as read-only. Everyone starts unranked with 0/' + placementGames + ' placements. You can undo this until the first game is recorded in the new season.'
+      : 'Undo the end of Season ' + (season - 1) + '? Its matches will be editable again and its Elo and placements will be restored.';
     if (!window.confirm(message)) return;
     const buttons = [element('endSeason'), element('undoSeason')];
     buttons.forEach(button => { button.disabled = true; });
@@ -1663,7 +1748,7 @@ window.GoA = window.GoA || {};
     if (group !== target) { status('The group changed. Choose the backup again.', true); return; }
     const seasonWarning = backup.currentSeason !== undefined && backup.currentSeason !== currentSeason()
       ? ' This also changes the current season to Season ' + backup.currentSeason + '.' : '';
-    if (!window.confirm('Replace all games and player names in group ' + target.code + ' with ' + backup.games.length + ' games and ' + backup.playerNames.length + ' player names from this backup?' + seasonWarning + ' This cannot be undone.')) return;
+    if (!window.confirm('Restore ' + backup.games.length + ' games and ' + backup.playerNames.length + ' player names in group ' + target.code + ' from this backup?' + seasonWarning + ' Archived matches must remain unchanged. This cannot be undone.')) return;
     button.disabled = true;
     status('Restoring backup...');
     try {
@@ -1689,9 +1774,22 @@ window.GoA = window.GoA || {};
     element('recordsPeriodFilters').hidden = !['history', 'stats', 'champions'].includes(tab);
     activeRecordTab = tab;
     updateFiltersToggle();
+    if (tab === 'dashboard') checkDashboardCelebrations();
+    else element('dashboardCelebrations').replaceChildren();
   }
   Object.keys(recordTabs).forEach(tab => element(tab + 'Tab').addEventListener('click', () => showRecordTab(tab)));
-  element('dashboardPlayer').addEventListener('change', event => { dashboardPlayer = event.target.value; renderDashboard(); });
+  element('dashboardPlayer').addEventListener('change', event => {
+    element('dashboardCelebrations').replaceChildren();
+    dashboardPlayer = event.target.value;
+    renderDashboard();
+    checkDashboardCelebrations();
+  });
+  element('dashboardCelebrations').addEventListener('click', event => {
+    if (event.target.closest('#dismissDashboardCelebrations')) {
+      element('dashboardCelebrations').replaceChildren();
+      element('dashboardPlayer').focus();
+    }
+  });
   element('dashboardSeason').addEventListener('change', event => {
     dashboardSeason = Number(event.target.value);
     renderDashboard();
@@ -1845,12 +1943,13 @@ window.GoA = window.GoA || {};
     renderGroup();
   });
   element('recordsPeriodRange').addEventListener('change', () => { historyLimit = historyPageSize; renderGroup(); });
-  function filterHistoryBy(button) {
-    resetHistoryFilters();
-    if (button.dataset.filterPlayer) element('historyPlayerFilter').value = button.dataset.filterPlayer;
-    else element('historyChampionFilter').value = button.dataset.filterChampion;
-    renderHistory();
-    showRecordTab('history');
+  function openPlayerDashboard(button) {
+    element('dashboardCelebrations').replaceChildren();
+    dashboardPlayer = button.dataset.viewDashboard;
+    dashboardSeason = Number(button.dataset.dashboardSeason) || currentSeason();
+    renderDashboard();
+    showRecordTab('dashboard');
+    element('dashboardPlayer').focus();
   }
   element('recordsHistoryResults').addEventListener('click', event => {
     if (event.target.closest('[data-show-more-history]')) {
@@ -1858,19 +1957,18 @@ window.GoA = window.GoA || {};
       renderHistory();
       return;
     }
-    const filter = event.target.closest('[data-filter-player], [data-filter-champion]');
+    const player = event.target.closest('[data-view-dashboard]');
+    if (player) { openPlayerDashboard(player); return; }
+    const filter = event.target.closest('[data-filter-champion]');
     if (!filter) return;
-    if (filter.dataset.filterPlayer) element('historyPlayerFilter').value = filter.dataset.filterPlayer;
-    else element('historyChampionFilter').value = filter.dataset.filterChampion;
+    element('historyChampionFilter').value = filter.dataset.filterChampion;
     refilterHistory();
   });
   element('recordsStatsList').addEventListener('click', event => {
     const button = event.target.closest('[data-view-dashboard]');
     if (!button) return;
-    dashboardPlayer = button.dataset.viewDashboard;
-    if (typeof periodSeasonChoice === 'number') dashboardSeason = periodSeasonChoice;
-    renderDashboard();
-    showRecordTab('dashboard');
+    event.preventDefault();
+    openPlayerDashboard(button);
   });
   element('championRoleFilter').addEventListener('change', renderGroup);
   element('championStatsControls').querySelectorAll('[name=championRoleMatch]').forEach(input => input.addEventListener('change', renderGroup));
@@ -1889,6 +1987,7 @@ window.GoA = window.GoA || {};
   }
   function showGameForm(game, copy = false) {
     if (!group || group.spectator) { status('Spectator mode is view only.', true); return; }
+    if (game && !copy && archivedGame(game)) { status('Archived seasons are read-only.', true); return; }
     editingGameId = game && !copy ? game.id : null;
     const form = element('recordGameForm');
     form.reset();
@@ -1937,9 +2036,28 @@ window.GoA = window.GoA || {};
   };
   element('recordsHistory').addEventListener('click', editFromMatchCard);
   element('recordsHomePanel').addEventListener('click', event => {
+    const archive = event.target.closest('[data-archive-tab]');
+    if (archive) {
+      resetHistoryFilters();
+      periodSeasonChoice = Number(archive.dataset.season);
+      element('recordsPeriodRange').value = 'all';
+      if (archive.dataset.archiveTab === 'stats') element('playerStatsSort').value = 'elo';
+      renderGroup();
+      showRecordTab(archive.dataset.archiveTab);
+      element(archive.dataset.archiveTab + 'Tab').focus();
+      return;
+    }
     if (event.target.closest('[data-view-history]')) { resetHistoryFilters(); renderHistory(); showRecordTab('history'); return; }
-    const filter = event.target.closest('[data-filter-player], [data-filter-champion]');
-    if (filter) { filterHistoryBy(filter); return; }
+    const player = event.target.closest('[data-view-dashboard]');
+    if (player) { openPlayerDashboard(player); return; }
+    const filter = event.target.closest('[data-filter-champion]');
+    if (filter) {
+      resetHistoryFilters();
+      element('historyChampionFilter').value = filter.dataset.filterChampion;
+      renderHistory();
+      showRecordTab('history');
+      return;
+    }
     editFromMatchCard(event);
   });
   element('cancelGame').addEventListener('click', () => selectView('group'));
@@ -1966,7 +2084,7 @@ window.GoA = window.GoA || {};
     status('Saving game...');
     try {
       const path = '/api/groups/' + encodeURIComponent(group.code) + '/games' + (editingGameId !== null ? '/' + encodeURIComponent(editingGameId) : '');
-      const saved = await request(path, { method: editingGameId !== null ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ winner: form.elements.winner.value, winType: form.elements.winType.value, playedOn: form.elements.playedOn.value, dayNumber, players }) });
+      const saved = await request(path, { method: editingGameId !== null ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ winner: form.elements.winner.value, winType: form.elements.winType.value, playedOn: form.elements.playedOn.value, dayNumber, players, ...(editingGameId === null ? { actorName: GoA.getPlayerName() } : {}) }) });
       if (editingGameId !== null) group.games = group.games.map(game => game.id === editingGameId ? saved : game);
       else {
         group.games.unshift(saved);

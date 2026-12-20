@@ -167,6 +167,7 @@
     var gameList = $('adminGameList');
     gameList.replaceChildren();
     group.games.forEach(function (game) {
+      var archived = (game.season || 1) < group.currentSeason;
       function team(color) {
         return game.players.filter(function (p) { return p.team === color; })
           .map(function (p) { return p.name + ' (' + p.champion + ')'; }).join(', ');
@@ -174,11 +175,12 @@
       gameList.append(el('li', { className: 'admin-row', dataset: { gameId: game.id } }, [
         el('div', { className: 'admin-row-main' }, [
           el('strong', { textContent: formatDate(game.createdAt) + (game.dayNumber ? ' · game ' + game.dayNumber : '') + ' · Season ' + (game.season || 1) +
-            ' · ' + game.winner + ' won by ' + game.winType }),
+            (archived ? ' (archived)' : '') + ' · ' + game.winner + ' won by ' + game.winType }),
+          game.recordedBy ? el('small', { textContent: 'Recorded by ' + game.recordedBy }) : null,
           el('small', { textContent: 'Blue: ' + team('blue') }),
           el('small', { textContent: 'Orange: ' + team('orange') }),
         ]),
-        el('button', { className: 'btn btn-sm btn-danger', type: 'button', textContent: 'Delete match', onclick: function () { run(deleteGame, game); } }),
+        archived ? null : el('button', { className: 'btn btn-sm btn-danger', type: 'button', textContent: 'Delete match', onclick: function () { run(deleteGame, game); } }),
       ]));
     });
     $('adminGameCount').textContent = group.games.length + ' match(es)';
@@ -234,7 +236,7 @@
     }
     var confirmed = await confirmAction({
       title: 'Merge players?',
-      message: 'Merge ' + sources.join(', ') + ' into ' + target + '? This rewrites their games and cannot be undone.',
+      message: 'Merge ' + sources.join(', ') + ' into ' + target + '? This rewrites current-season games and cannot be undone. Archived games will not change.',
       confirmLabel: 'Merge players',
     });
     if (!confirmed) return;
