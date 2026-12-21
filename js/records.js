@@ -648,8 +648,8 @@ window.GoA = window.GoA || {};
       '<button type="button" class="btn btn-sm btn-ghost records-dashboard-more" aria-controls="' + id + '" aria-expanded="false">Load more</button>';
   }
 
-  const masteryWin = 25;
-  const masteryLoss = 1;
+  const masteryWin = 30;
+  const masteryLoss = 15;
   const masteryCap = 999;
   const masteryLevels = [[625, 'V'], [375, 'IV'], [250, 'III'], [125, 'II'], [1, 'I']];
 
@@ -1165,7 +1165,7 @@ window.GoA = window.GoA || {};
         champions:
       dashboardSection('Champion pool', (games.length ? '<p class="records-dashboard-hint">Most played: ' +
         escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' : '') +
-        '<p class="records-dashboard-hint">Mastery carries over between seasons. Wins add ' + masteryWin + ' points; a loss adds ' + masteryLoss + ' point.</p>' +
+        '<p class="records-dashboard-hint">Mastery carries over between seasons. Wins add ' + masteryWin + ' points; a loss adds ' + masteryLoss + ' points.</p>' +
         dashboardRows('dashboardMoreChampions', pool, id => masteryRow(id, pointsFor(id), champions.get(id)))) +
       (games.length ? dashboardSection('Champion matchup heatmap', matchupHeatmap(matchups)) : emptyPeriod),
         players:
