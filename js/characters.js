@@ -39,6 +39,23 @@ GoA.CHARACTERS = [
   { id: 'xargatha', name: 'Xargatha', subtitle: 'the Changed', accent: '#38B048', roles: ['Tactician', 'Pusher', 'Disabler', 'Durable', 'Sniper'] },
 ];
 
+GoA.UPCOMING_CHAMPIONS = [
+  ['Cordelia', 'Cordelia.jpeg'],
+  ['Desmond', 'Desmond.jpeg'],
+  ['Isaac', 'Isaac.png'],
+  ['Jet', 'Jet.jpeg'],
+  ['Kendryck', 'Kendryck.jpeg'],
+  ['Luthor', 'Luthor.jpeg'],
+  ['Quinton', 'Quinton.jpeg'],
+  ['Valkra', 'Valkra.jpeg'],
+  ['Yin', 'Yin.png'],
+  ['Zeth', 'Zeth.png']
+].map(([name, portraitFile]) => ({
+  name,
+  icon: 'CharacterIcons/' + name + '.png',
+  portrait: 'avatars_full/' + portraitFile
+}));
+
 // ── Character lookup functions ────────────────────────────────────────────
 GoA.charData = function(id) {
   return GoA.CHARACTERS.find(c => c.id === id) || null;

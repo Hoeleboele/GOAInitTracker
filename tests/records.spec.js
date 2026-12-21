@@ -9,6 +9,79 @@ async function pickChampion(row, champion) {
   await row.page().locator(`#championGrid [data-champion="${champion}"]`).click();
 }
 
+test('upcoming champions are preview-only and open artwork from Game Records Home', async ({ page }) => {
+  const upcoming = ['Cordelia', 'Desmond', 'Isaac', 'Jet', 'Kendryck', 'Luthor', 'Quinton', 'Valkra', 'Yin', 'Zeth'];
+  await page.route('**/socket.io/socket.io.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+  await page.route('**/api/groups**', route => route.fulfill({
+    json: { code: 'ABCDEFGH', playerNames: ['Alice'], games: [] },
+  }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnPlayOnline');
+  await page.click('#btnPickChar');
+  const onlinePreview = page.locator('#charPickGrid').getByRole('region', { name: 'Coming Soon' });
+  await expect(onlinePreview.getByRole('listitem')).toHaveText(upcoming);
+  await expect(onlinePreview).toContainText('Expected late 2027 or early 2028');
+  await expect(onlinePreview.getByRole('button')).toHaveCount(0);
+  const portraits = onlinePreview.locator('img');
+  await expect(portraits).toHaveCount(upcoming.length);
+  for (const portrait of await portraits.all()) {
+    await portrait.scrollIntoViewIfNeeded();
+    await expect.poll(() => portrait.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  }
+  await page.locator('#charPickGrid [data-charid="arien"]').click();
+  await expect(page.locator('#selectedCharDisplay')).toContainText('Arien');
+  await page.click('#btnBackToMode');
+
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  const homePreview = page.locator('#recordsHomePanel').getByRole('region', { name: 'Coming Soon' });
+  await expect(homePreview.getByRole('button')).toHaveText(upcoming);
+  const cordelia = homePreview.getByRole('button', { name: 'Cordelia' });
+  await cordelia.press('Enter');
+  const artwork = page.getByRole('dialog', { name: 'Cordelia' });
+  await expect(artwork).toBeVisible();
+  const fullImage = artwork.getByRole('img', { name: 'Full artwork for Cordelia' });
+  await expect(fullImage).toHaveAttribute('src', 'avatars_full/Cordelia.jpeg');
+  await expect.poll(() => fullImage.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(artwork).toBeHidden();
+  await expect(cordelia).toBeFocused();
+  await homePreview.getByRole('button', { name: 'Zeth' }).click();
+  const zethArtwork = page.getByRole('dialog', { name: 'Zeth' });
+  const zethImage = zethArtwork.getByRole('img');
+  await expect(zethImage).toHaveAttribute('src', 'avatars_full/Zeth.png');
+  await expect.poll(() => zethImage.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await zethArtwork.getByRole('button', { name: 'Close' }).click();
+  await expect(zethArtwork).toBeHidden();
+  await page.click('#championsTab');
+  const statsPreview = page.locator('#recordsChampionStats').getByRole('region', { name: 'Coming Soon' });
+  await expect(statsPreview).toBeVisible();
+  await expect(statsPreview.getByRole('listitem')).toHaveText(upcoming);
+  await expect(statsPreview.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('#recordsChampionStatsList')).not.toContainText('Cordelia');
+  await page.click('#showGameForm');
+  const row = page.locator('.records-player-row').first();
+  await row.locator('.records-champion-button').click();
+  const recordsPreview = page.locator('#championGrid').getByRole('region', { name: 'Coming Soon' });
+  await expect(recordsPreview.getByRole('listitem')).toHaveText(upcoming);
+  const search = page.locator('#championSearch');
+  await search.fill('cordelia');
+  await expect(recordsPreview.getByRole('listitem')).toHaveText(['Cordelia']);
+  const icon = recordsPreview.locator('img');
+  await expect(icon).toHaveAttribute('src', 'CharacterIcons/Cordelia.png');
+  await expect.poll(() => icon.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await search.press('Enter');
+  await expect(page.locator('#championPicker')).toBeVisible();
+  await expect(row.locator('[name=champion]')).toHaveValue('');
+  await search.fill('arien');
+  await expect(recordsPreview).toHaveCount(0);
+  await search.press('Enter');
+  await expect(row.locator('[name=champion]')).toHaveValue('arien');
+  await expect(page.locator('#historyChampionFilter option[value="cordelia"]')).toHaveCount(0);
+});
+
 test('game records opens on the group home with the last three matches and preserves tab selection when refreshed', async ({ page }) => {
   const games = ['26', '29', '27', '28'].map((day, index) => ({
     id: 'game-' + day, createdAt: '2026-06-' + day + 'T12:00:00.000Z', winner: index % 2 ? 'orange' : 'blue', winType: 'kills',
@@ -59,9 +132,12 @@ test('game records opens on the group home with the last three matches and prese
   await expect(page.locator('#recordsHistory')).toBeVisible();
   await page.click('#recordsHome');
   await page.click('#btnRecords');
-  await page.click('#joinGroupForm button');
+  await expect(page.locator('#recordsGroup')).toBeVisible();
   await expect(page.locator('#homeTab')).toHaveAttribute('aria-selected', 'true');
   await expect(home).toBeVisible();
+  await page.click('#changeGroup');
+  await expect(page.locator('#recordsEntry')).toBeVisible();
+  await expect(page.locator('#groupCodeInput')).toHaveValue('ABCDEFGH');
 });
 
 test('Elo placements and team ratings replay deterministically after history changes', async ({ page }) => {
@@ -1234,12 +1310,16 @@ test('dashboard champion preferences persist and only the named player can edit 
   try {
     const page = await context.newPage();
     const url = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
-    async function openDashboard(target, spectator = false) {
+    async function openDashboard(target, { spectator = false, remembered = false } = {}) {
       await target.goto(url);
       await target.fill('#nameInput', 'Alice');
       await target.click('#btnRecords');
-      await target.fill('#groupCodeInput', 'ABCDEFGH');
-      await target.click(spectator ? '#spectateGroup' : '#joinGroup');
+      if (remembered) await expect(target.locator('#recordsGroup')).toBeVisible();
+      if (remembered && spectator) await target.click('#changeGroup');
+      if (!remembered || spectator) {
+        await target.fill('#groupCodeInput', 'ABCDEFGH');
+        await target.click(spectator ? '#spectateGroup' : '#joinGroup');
+      }
       await target.click('#dashboardTab');
     }
     await openDashboard(page);
@@ -1289,7 +1369,7 @@ test('dashboard champion preferences persist and only the named player can edit 
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
 
     const otherPage = await context.newPage();
-    await openDashboard(otherPage, true);
+    await openDashboard(otherPage, { spectator: true, remembered: true });
     await expect(otherPage.locator('.records-dashboard-champion img')).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
     await expect(otherPage.locator('.records-dashboard-lineup li')).toHaveCount(3);
     await expect(otherPage.getByRole('button', { name: 'Dashboard settings' })).toHaveCount(0);
@@ -2140,8 +2220,7 @@ test('creators can delegate access and remove roster players without changing hi
     await member.click('#statsTab');
     await expect(member.locator('#recordsStats')).toContainText('Alice');
     await host.reload();
-    await host.click('#btnRecords');
-    await host.click('button:has-text("Open group")');
+    await expect(host.locator('#recordsGroup')).toBeVisible();
     await host.click('#recordsRosterToggle');
     await expect(host.getByRole('button', { name: 'Remove Host from group' })).toBeVisible();
   } finally {
@@ -2289,6 +2368,117 @@ test('dashboard share link copies a token URL that opens only a read-only dashbo
   await expect(page.locator('.records-dashboard-filters')).toBeHidden();
 });
 
+test('records flow keeps URL history, drafts, tap-to-win and member deletes', async ({ page }) => {
+  const game = (id, day, recordedBy) => ({
+    id, createdAt: '2026-06-' + day + 'T12:00:00.000Z', winner: 'blue', winType: 'kills', recordedBy,
+    players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
+  });
+  let games = [game('g1', '20', 'Alice'), game('g2', '21', 'Bob')];
+  let deletedGames = [];
+  const saves = [];
+  let links = 0;
+  await page.route('**/api/groups**', async route => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const restore = pathname.match(/\/deleted-games\/([^/]+)\/restore$/);
+    const gameId = (pathname.match(/\/games\/([^/]+)$/) || [])[1];
+    const linked = request.headers()['x-player-token'] === 'alice-token';
+    if (pathname.endsWith('/player-token')) {
+      links++;
+      expect(request.postDataJSON()).toEqual({ name: 'Alice' });
+      return route.fulfill({ json: { name: 'Alice', playerToken: 'alice-token' } });
+    }
+    if ((restore || gameId && request.method() === 'DELETE') && !linked) return route.fulfill({ status: 403, json: { error: 'Device not linked.' } });
+    if (restore) {
+      const restored = deletedGames.find(item => item.id === restore[1]);
+      deletedGames = deletedGames.filter(item => item !== restored);
+      delete restored.deletedBy;
+      games.push(restored);
+      return route.fulfill({ json: { game: restored } });
+    }
+    if (gameId && request.method() === 'DELETE') {
+      expect(request.postDataJSON()).toEqual({ actorName: 'Alice' });
+      const deleted = { ...games.find(item => item.id === gameId), deletedBy: 'Alice', deletedAt: '2026-06-22T12:00:00.000Z' };
+      games = games.filter(item => item.id !== gameId);
+      deletedGames.unshift(deleted);
+      return route.fulfill({ json: { deleted } });
+    }
+    if (gameId && request.method() === 'PUT') {
+      saves.push(request.postDataJSON());
+      const saved = { ...games.find(item => item.id === gameId), winner: request.postDataJSON().winner };
+      games = games.map(item => item.id === gameId ? saved : item);
+      return route.fulfill({ json: saved });
+    }
+    return route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Bob'], games, deletedGames,
+      linkedPlayers: links ? ['Alice'] : [], verifiedPlayer: linked ? 'Alice' : null } });
+  });
+  const url = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
+  await page.goto(url);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await expect(page).toHaveURL(/\?records=ABCDEFGH&tab=home$/);
+  await page.click('#historyTab');
+  await expect(page).toHaveURL(/tab=history/);
+  const card = id => page.locator(`#recordsHistoryResults [data-game-id="${id}"]`);
+
+  await card('g2').getByRole('button', { name: 'Edit game' }).click();
+  await expect(page.locator('#deleteGame')).toBeHidden();
+  await page.goBack();
+  await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#gameFormSection')).toBeHidden();
+
+  await card('g1').getByRole('button', { name: 'Edit game' }).click();
+  await expect(page).toHaveURL(/form=edit&game=g1/);
+  await expect(page.locator('#deleteGame')).toBeVisible();
+  await page.locator('.records-team-column.orange h4').click();
+  await expect(page.locator('[name=winner][value=orange]')).toBeChecked();
+  await expect(page.locator('.records-team-column.orange')).toHaveClass(/records-team-column--winner/);
+  await page.reload();
+  await expect(page.locator('#gameFormSection')).toBeVisible();
+  await expect(page.locator('[name=winner][value=orange]')).toBeChecked();
+  await expect(page.locator('#recordsStatus')).toContainText('Unsaved changes restored');
+  await page.click('#cancelGame');
+  await expect(card('g1')).toHaveClass(/records-match--highlight/);
+  await card('g1').getByRole('button', { name: 'Edit game' }).click();
+  await expect(page.locator('[name=winner][value=blue]')).toBeChecked();
+  await page.locator('.records-team-column.orange h4').click();
+  await page.click('#recordGameForm [type=submit]');
+  await expect(page.locator('#recordsStatus')).toContainText('Game saved.');
+  expect(saves).toHaveLength(1);
+  expect(saves[0].winner).toBe('orange');
+  await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(card('g1')).toHaveClass(/records-match--highlight/);
+
+  await card('g1').getByRole('button', { name: 'Edit game' }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('#deleteGame');
+  await expect(page.locator('#recordsUndoText')).toContainText('Game deleted');
+  await expect(card('g1')).toHaveCount(0);
+  await page.click('#undoDeleteGame');
+  await expect(page.locator('#recordsStatus')).toContainText('Game restored.');
+  await expect(card('g1')).toBeVisible();
+  await expect(page.locator('#recordsUndo')).toBeHidden();
+
+  await card('g1').getByRole('button', { name: 'Edit game' }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('#deleteGame');
+  await page.click('#dismissUndo');
+  await page.click('#recordsDeletedSummary');
+  await page.locator('#recordsDeletedList').getByRole('button', { name: 'Restore' }).click();
+  await expect(card('g1')).toBeVisible();
+  await expect(page.locator('#recordsDeletedGames')).toBeHidden();
+
+  await page.goto(url + '?records=ABCDEFGH&tab=dashboard&player=bob');
+  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('bob');
+  await page.click('#recordsHome');
+  await page.click('#btnRecords');
+  await expect(page.locator('#recordsGroup')).toBeVisible();
+  expect(links).toBe(1);
+});
+
 test('only the player’s own dashboard celebrates new challenges and mastery, once across visits', async ({ page }) => {
   const game = index => ({
     id: 'win-' + index, season: 1, createdAt: `2026-06-0${index}T12:00:00.000Z`, winner: 'blue', winType: 'kills',
@@ -2327,10 +2517,10 @@ test('only the player’s own dashboard celebrates new challenges and mastery, o
   await expect(celebrations).toContainText('Arien · Level I');
   await expect(celebrations.locator('.records-celebration')).toHaveCSS('animation-name', 'records-celebrate');
 
-  await page.reload();
-  await join();
   const check = page.waitForResponse('**/dashboard-celebrations');
-  await page.click('#dashboardTab');
+  await page.reload();
+  await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#dashboardPlayer')).toHaveValue('alice');
   expect(await (await check).json()).toEqual({ unseen: [] });
   await expect(celebrations).toBeEmpty();
 

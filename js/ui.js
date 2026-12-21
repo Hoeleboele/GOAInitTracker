@@ -79,6 +79,21 @@ GoA.hideCharPicker = function() {
   GoA.$('landingMain').style.display = 'flex';
 };
 
+GoA.upcomingChampionsMarkup = function(champions, { showPortraits = false, openArtwork = false } = {}) {
+  if (!champions.length) return '';
+  return `<section class="champion-preview${showPortraits ? ' champion-preview--portraits' : ''}" aria-label="Coming Soon">
+    <h3>Coming Soon</h3>
+    <p>Expected late 2027 or early 2028. Preview only.</p>
+    <ul>${champions.map(champion => {
+      const name = GoA.esc(champion.name);
+      const content = `<img src="${GoA.esc(showPortraits ? champion.portrait : champion.icon)}" alt="" loading="lazy" /><span>${name}</span>`;
+      return openArtwork
+        ? `<li><button type="button" class="champion-preview-card" data-preview-champion="${name}" aria-haspopup="dialog">${content}</button></li>`
+        : `<li class="champion-preview-card">${content}</li>`;
+    }).join('')}</ul>
+  </section>`;
+};
+
 GoA.renderCharPicker = function() {
   const grid = GoA.$('charPickGrid');
   let html = `<button class="char-pick-card${!GoA.myCharacter ? ' selected' : ''}" data-charid="">
@@ -91,7 +106,7 @@ GoA.renderCharPicker = function() {
       <span class="char-pick-name">${GoA.esc(c.name)}</span>
     </button>`;
   });
-  grid.innerHTML = html;
+  grid.innerHTML = html + GoA.upcomingChampionsMarkup(GoA.UPCOMING_CHAMPIONS, { showPortraits: true });
   grid.querySelectorAll('.char-pick-card').forEach(card =>
     card.addEventListener('click', () => GoA.selectCharacter(card.dataset.charid))
   );

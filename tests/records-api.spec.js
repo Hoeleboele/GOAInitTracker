@@ -30,9 +30,16 @@ async function withRecordsApi(run, env = {}) {
             },
             collection(name) {
               if (name !== 'games') return {
+                async get() {
+                  const prefix = `${code}/${name}/`;
+                  return { docs: Array.from(documents).filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ id: key.slice(prefix.length), data: () => data })) };
+                },
                 doc(id) {
                   const key = `${code}/${name}/${id}`;
-                  return { code: key, async get() { return { get: field => documents.get(key)?.[field] }; } };
+                  return { code: key, id, async get() {
+                    const data = documents.get(key);
+                    return { exists: !!data, data: () => data, get: field => data?.[field] };
+                  } };
                 },
               };
               const allGames = async () => ({ docs: (games.get(code) || []).flatMap((data, index) => data ? [{
@@ -83,7 +90,10 @@ async function withRecordsApi(run, env = {}) {
           saved[Number(ref.gameId)] = data;
           games.set(ref.code, saved);
         },
-        delete: ref => { delete games.get(ref.code)[Number(ref.gameId)]; },
+        delete: ref => {
+          if (ref.gameId === undefined) documents.delete(ref.code);
+          else delete games.get(ref.code)[Number(ref.gameId)];
+        },
       });
     },
   };
@@ -413,6 +423,84 @@ test('admin API requires the admin token and can list and delete groups, remove 
   await withRecordsApi(async ({ origin }) => {
     const response = await fetch(origin + '/api/admin/groups', { headers: { Authorization: 'Bearer ' } });
     expect(response.status).toBe(404);
+  });
+});
+
+test('members delete their own games into a restorable archive', async () => {
+  await withRecordsApi(async ({ call, documents, games }) => {
+    const { creatorToken, playerToken: hostToken } = (await call('', { code: 'ABCDEFGH', name: 'Host' })).data;
+    expect(documents.get('ABCDEFGH').playerTokenHashes.host).toMatch(/^[a-f0-9]{64}$/);
+    expect((await call('/ABCDEFGH?name=Host', undefined, { 'X-Player-Token': hostToken })).data.verifiedPlayer).toBe('Host');
+    await call('/ABCDEFGH/players', { name: 'Alice', actorName: 'Host' });
+    await call('/ABCDEFGH/players', { name: 'Bob', actorName: 'Host' });
+    expect((await call('/ABCDEFGH/player-token', { name: 'Stranger' })).status).toBe(403);
+    const aliceLink = await call('/ABCDEFGH/player-token', { name: ' a lice ' });
+    expect(aliceLink.data).toMatchObject({ name: 'Alice', playerToken: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect((await call('/ABCDEFGH/player-token', { name: 'Alice' })).status).toBe(409);
+    const bobToken = (await call('/ABCDEFGH/player-token', { name: 'Bob' })).data.playerToken;
+    const alice = { 'X-Player-Token': aliceLink.data.playerToken };
+    const bob = { 'X-Player-Token': bobToken };
+    const viewed = (await call('/ABCDEFGH?name=Alice', undefined, alice)).data;
+    expect(viewed).toMatchObject({ verifiedPlayer: 'Alice', canManageGames: false, linkedPlayers: ['Host', 'Alice', 'Bob'] });
+    expect(viewed.playerTokenHashes).toBeUndefined();
+    expect((await call('/ABCDEFGH?name=Alice', undefined, bob)).data.verifiedPlayer).toBeNull();
+
+    const players = [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }];
+    await call('/ABCDEFGH/games', { actorName: 'Alice', winner: 'blue', winType: 'kills', players });
+    await call('/ABCDEFGH/games', { actorName: 'Bob', winner: 'orange', winType: 'push', players });
+    games.get('ABCDEFGH').push({ createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills', players });
+    const remove = (id, actorName, headers = {}) => call('/ABCDEFGH/games/' + id, { actorName }, headers, 'DELETE');
+    const restore = (id, actorName, headers = {}) => call('/ABCDEFGH/deleted-games/' + id + '/restore', { actorName }, headers);
+
+    expect((await remove('0')).status).toBe(400);
+    expect((await remove('0', 'Stranger')).status).toBe(403);
+    expect((await remove('0', 'Bob', bob)).status).toBe(403);
+    // Claiming the recorder's name without that player's device token is rejected.
+    expect((await remove('0', 'Alice')).status).toBe(403);
+    expect((await remove('0', 'Alice', bob)).status).toBe(403);
+    expect((await remove('2', 'Alice', alice)).status).toBe(403);
+    const deleted = await remove('0', ' a lice ', alice);
+    expect(deleted.status).toBe(200);
+    expect(deleted.data.deleted).toMatchObject({ id: '0', recordedBy: 'Alice', deletedBy: 'Alice' });
+    expect(games.get('ABCDEFGH')[0]).toBeUndefined();
+    expect((await remove('0', 'Alice', alice)).status).toBe(404);
+    expect((await remove('2', 'Host', { 'X-Creator-Token': creatorToken })).data.deleted.deletedBy).toBe('Host');
+    const loaded = (await call('/ABCDEFGH?name=Bob')).data;
+    expect(loaded.games.map(game => game.id)).toEqual(['1']);
+    expect(loaded.deletedGames.map(game => game.id).sort()).toEqual(['0', '2']);
+    expect((await call('/ABCDEFGH')).data.deletedGames).toEqual([]);
+
+    expect((await restore('0', 'Bob', bob)).status).toBe(403);
+    expect((await restore('0', 'Alice')).status).toBe(403);
+    const restored = await restore('0', 'Alice', alice);
+    expect(restored.status).toBe(200);
+    expect(restored.data.game).toEqual({ id: '0', ...games.get('ABCDEFGH')[0] });
+    expect(games.get('ABCDEFGH')[0]).not.toHaveProperty('deletedAt');
+    expect(documents.has('ABCDEFGH/deletedGames/0')).toBe(false);
+    expect((await restore('0', 'Alice', alice)).status).toBe(404);
+
+    // Creator names only override ownership when the name is verified on its linked device.
+    await call('/ABCDEFGH/manage-players', { action: 'grant', name: 'Bob', creatorToken });
+    expect((await remove('0', 'Bob')).status).toBe(403);
+    expect((await call('/ABCDEFGH?name=Bob', undefined, bob)).data.canManageGames).toBe(true);
+    expect((await remove('0', 'Bob', bob)).data.deleted.deletedBy).toBe('Bob');
+    expect((await restore('0', 'Bob', bob)).status).toBe(200);
+
+    expect((await call('/ABCDEFGH/manage-players', { action: 'reset-device', name: 'Alice', actorName: 'Bob' })).status).toBe(403);
+    expect((await call('/ABCDEFGH/manage-players', { action: 'reset-device', name: 'Alice', actorName: 'Bob' }, bob)).data.linkedPlayers)
+      .toEqual(['Host', 'Bob']);
+    expect((await remove('0', 'Alice', alice)).status).toBe(403);
+    const relinked = (await call('/ABCDEFGH/player-token', { name: 'Alice' })).data.playerToken;
+    expect((await call('/ABCDEFGH?name=Alice', undefined, { 'X-Player-Token': relinked })).data.verifiedPlayer).toBe('Alice');
+    await call('/ABCDEFGH/manage-players', { action: 'remove', name: 'Alice', creatorToken });
+    expect(documents.get('ABCDEFGH').playerTokenHashes).not.toHaveProperty('alice');
+
+    expect((await remove('1', 'Bob', bob)).status).toBe(200);
+    await call('/ABCDEFGH/season', { action: 'end', expectedSeason: 1 }, { 'X-Creator-Token': creatorToken });
+    expect(documents.get('ABCDEFGH').canUndoSeasonEnd).toBe(true);
+    expect((await restore('1', 'Bob', bob)).status).toBe(409);
+    expect((await remove('0', 'Bob', bob)).status).toBe(409);
+    expect(games.get('ABCDEFGH')[0]).toBeDefined();
   });
 });
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=85a1cea19d62" />
+  <link rel="stylesheet" href="styles.css?v=0152877068eb" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -264,6 +264,7 @@
           <div class="records-header-actions"><button class="btn btn-sm btn-ghost" id="copyGroupCode" type="button">Copy code</button><button class="btn btn-sm btn-ghost" id="changeGroup" type="button">Change group</button><button class="btn btn-primary" id="showGameForm" type="button">+ Record game</button></div>
         </div>
         <p id="recordsSpectatorNotice" class="records-spectator-notice" hidden>Spectator mode — viewing only. Join requests must be accepted by a group member.</p>
+        <div id="recordsUndo" class="records-undo" hidden><span id="recordsUndoText"></span><button type="button" class="btn btn-sm btn-secondary" id="undoDeleteGame">Undo</button><button type="button" class="btn btn-sm btn-ghost" id="dismissUndo" aria-label="Dismiss">×</button></div>
         <section id="recordsJoinRequests" hidden><h3>Join requests</h3><ul id="recordsJoinRequestList"></ul></section>
         <div class="records-tools">
           <details id="recordsSeasonControls" hidden>
@@ -282,6 +283,11 @@
               <input id="importGroupBackup" type="file" accept=".json,application/json" />
               <button type="button" class="btn btn-sm btn-secondary" id="restoreGroupBackup">Restore backup</button>
             </div>
+          </details>
+          <details id="recordsDeletedGames" class="records-deleted" hidden>
+            <summary id="recordsDeletedSummary">Deleted games</summary>
+            <p>Deleted games are kept here. The player who recorded a game or a group creator can restore it while its season is still open.</p>
+            <ul id="recordsDeletedList" class="records-deleted-list"></ul>
           </details>
           <details class="records-roster">
             <summary id="recordsRosterToggle">Group players</summary>
@@ -318,6 +324,14 @@
             <ul id="recordsArchivedSeasons" class="records-archive-list"></ul>
           </section>
           <div id="recordsHomeRecent"></div>
+          <div id="recordsHomeChampionPreview"></div>
+          <dialog id="recordsChampionArtwork" class="records-modal records-champion-artwork" aria-labelledby="recordsChampionArtworkTitle">
+            <form method="dialog" class="records-section-head">
+              <h3 id="recordsChampionArtworkTitle"></h3>
+              <button type="submit" class="btn btn-sm btn-ghost">Close</button>
+            </form>
+            <img id="recordsChampionArtworkImage" alt="">
+          </dialog>
         </div>
         <div id="recordsPeriodFilters" class="records-period-filters" hidden>
           <button type="button" id="toggleRecordsFilters" class="btn btn-sm btn-ghost records-filters-toggle" aria-controls="recordsPeriodFields historyFilters playerStatsControls championStatsControls" aria-expanded="false">Filters</button>
@@ -370,6 +384,7 @@
         <div id="recordsChampionStats" hidden>
           <div id="championStatsControls" class="records-standings-controls records-collapsible-filters"><fieldset id="championRoleFilter" class="records-role-filter"><legend>Roles</legend></fieldset><fieldset class="records-segmented records-role-match"><legend>Show champions with</legend><label><input type="radio" name="championRoleMatch" value="all" checked><span>All roles</span></label><label><input type="radio" name="championRoleMatch" value="any"><span>Any role</span></label></fieldset><label>Sort champions<select id="championStatsSort"><option value="winRate">Win rate</option><option value="wins">Most wins</option><option value="games">Most games</option><option value="name">Name</option></select></label></div>
           <div id="recordsChampionStatsList"></div>
+          <div id="recordsChampionPreview"></div>
         </div>
         <div id="recordsHallOfFame" hidden>
           <h2 class="records-home-heading">Hall of fame</h2>
@@ -377,7 +392,7 @@
         </div>
       </section>
       <section id="gameFormSection" hidden>
-        <div class="records-section-head"><div><span class="records-kicker" id="gameFormKicker">NEW MATCH</span><h2 id="gameFormTitle">Record a game</h2></div><button class="btn btn-sm btn-ghost" id="cancelGame" type="button">Cancel</button></div>
+        <div class="records-section-head"><div><span class="records-kicker" id="gameFormKicker">NEW MATCH</span><h2 id="gameFormTitle">Record a game</h2></div><div class="records-form-actions"><button class="btn btn-sm btn-danger" id="deleteGame" type="button" hidden>Delete game</button><button class="btn btn-sm btn-ghost" id="cancelGame" type="button">Cancel</button></div></div>
         <form id="recordGameForm">
           <fieldset id="recordTeamSize" class="records-team-size" hidden>
             <legend>Team size</legend>
@@ -389,17 +404,16 @@
             </div>
           </fieldset>
           <div class="records-result-fields">
-            <fieldset class="records-segmented"><legend>Winning team</legend><label class="blue"><input type="radio" name="winner" value="blue" required><span>Blue</span></label><label class="orange"><input type="radio" name="winner" value="orange"><span>Orange</span></label></fieldset>
             <fieldset class="records-segmented"><legend>Victory type</legend><label><input type="radio" name="winType" value="kills" required><span>Kills</span></label><label><input type="radio" name="winType" value="push"><span>Push</span></label><label><input type="radio" name="winType" value="end-game-push"><span>End game push</span></label></fieldset>
             <label>Match date<input id="recordGameDate" name="playedOn" type="date" required /></label>
             <label>Game of the day<input name="dayNumber" type="number" min="1" step="1" placeholder="Optional" aria-describedby="recordDayNumberHint" /><span id="recordDayNumberHint">1 = first, 2 = second, 3 = third</span></label>
           </div>
-          <div class="records-section-head records-players-head"><div><h3>Players &amp; champions</h3></div>          <div class="records-player-actions"><button class="btn btn-sm btn-ghost" id="copyLastLineup" type="button" hidden>Copy last lineup</button></div></div>
+          <div class="records-section-head records-players-head"><div><h3>Players &amp; champions</h3><p id="recordWinnerHint" class="records-winner-hint">Tap the winning team.</p></div>          <div class="records-player-actions"><button class="btn btn-sm btn-ghost" id="copyLastLineup" type="button" hidden>Copy last lineup</button></div></div>
           <datalist id="recordPlayerNames"></datalist>
                     <div id="recordRosterPicker" class="records-roster-picker" hidden><span id="recordRosterHint">Tap a name to fill the next empty player slot</span><div id="recordRosterChips" class="records-roster-chips" role="group" aria-labelledby="recordRosterHint"></div></div>
                     <div id="recordPlayers" class="records-team-columns">
-                      <section class="records-team-column blue" data-team="blue" aria-labelledby="recordBlueTeamTitle"><h4 id="recordBlueTeamTitle">Blue team</h4><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="blue">+ Add Blue player</button></section>
-                      <section class="records-team-column orange" data-team="orange" aria-labelledby="recordOrangeTeamTitle"><h4 id="recordOrangeTeamTitle">Orange team</h4><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="orange">+ Add Orange player</button></section>
+                      <section class="records-team-column blue" data-team="blue" aria-labelledby="recordBlueTeamTitle"><div class="records-team-column-head"><h4 id="recordBlueTeamTitle">Blue team</h4><label class="records-winner-choice"><input type="radio" name="winner" value="blue" required aria-label="Blue team won"><span>Winner</span></label></div><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="blue">+ Add Blue player</button></section>
+                      <section class="records-team-column orange" data-team="orange" aria-labelledby="recordOrangeTeamTitle"><div class="records-team-column-head"><h4 id="recordOrangeTeamTitle">Orange team</h4><label class="records-winner-choice"><input type="radio" name="winner" value="orange" aria-label="Orange team won"><span>Winner</span></label></div><div class="records-team-rows"></div><button class="btn btn-sm btn-secondary records-add-team-player" type="button" data-add-team="orange">+ Add Orange player</button></section>
                     </div>
           <div id="recordSaveBar" class="records-save-bar">
             <button class="btn btn-primary records-save" type="submit">Save game</button>
@@ -425,14 +439,14 @@
   <script src="js/state.js"></script>
   <script src="js/utils.js"></script>
   <script src="js/storage.js"></script>
-  <script src="js/characters.js?v=9015a626fb8a"></script>
+  <script src="js/characters.js?v=2492d3ff2774"></script>
   <script src="js/character-quotes.js"></script>
   <script src="js/render.js"></script>
-  <script src="js/ui.js"></script>
+  <script src="js/ui.js?v=ddc2f705a29c"></script>
   <script src="js/turns.js"></script>
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=99e1016d8b91"></script>
+  <script src="js/records.js?v=814f78c5e625"></script>
 </body>
 </html>

@@ -65,17 +65,68 @@ function rosterName(snapshot, name) {
   return groupPlayerNames(snapshot.get('playerNames')).find(member => member.toLowerCase() === name.toLowerCase());
 }
 
+const validGameId = id => !id.includes('/') && id !== '.' && id !== '..' && Buffer.byteLength(id, 'utf8') <= 1500;
+
+function publicGame(id, game) {
+  return { id, ...game, players: (Array.isArray(game.players) ? game.players : []).map(player => ({ ...player, name: formatGroupPlayerName(String(player.name)) })) };
+}
+
+const tokenPattern = /^[a-f0-9]{64}$/;
+
+function tokenMatches(token, hash) {
+  if (typeof token !== 'string' || !tokenPattern.test(token) || typeof hash !== 'string' || !tokenPattern.test(hash)) return false;
+  return crypto.timingSafeEqual(crypto.createHash('sha256').update(token).digest(), Buffer.from(hash, 'hex'));
+}
+
+function newSecret() {
+  const token = crypto.randomBytes(32).toString('hex');
+  return { token, hash: crypto.createHash('sha256').update(token).digest('hex') };
+}
+
+function playerTokenHashes(snapshot) {
+  const hashes = snapshot.get('playerTokenHashes');
+  return hashes && typeof hashes === 'object' && !Array.isArray(hashes) ? hashes : {};
+}
+
+const playerLinked = (snapshot, name) => !!name && Object.prototype.hasOwnProperty.call(playerTokenHashes(snapshot), name.toLowerCase());
+
+// Player names are only trusted for game deletion when this device holds the name's secret player token.
+function verifiedPlayer(snapshot, name, token) {
+  const member = name && rosterName(snapshot, name);
+  return member && tokenMatches(token, playerTokenHashes(snapshot)[member.toLowerCase()]) ? member : null;
+}
+
+function verifiedCreator(snapshot, creatorToken, actor, playerToken) {
+  if (tokenMatches(creatorToken, snapshot.get('creatorTokenHash'))) return true;
+  const player = verifiedPlayer(snapshot, actor, playerToken);
+  return !!player && groupPlayerNames(snapshot.get('creatorNames')).some(name => name.toLowerCase() === player.toLowerCase());
+}
+
+function withoutPlayerToken(snapshot, name) {
+  const { [name.toLowerCase()]: removed, ...hashes } = playerTokenHashes(snapshot);
+  return hashes;
+}
+
+// Members may delete or restore games they recorded; creators may manage any game.
+function gameManager(snapshot, game, actor, creatorToken, playerToken) {
+  const player = verifiedPlayer(snapshot, actor, playerToken);
+  const creator = verifiedCreator(snapshot, creatorToken, actor, playerToken);
+  if (!player && !creator) {
+    return { error: rosterName(snapshot, actor) ? 'This device is not linked to ' + rosterName(snapshot, actor) + '. Ask a group creator to reset your device link, then reopen the group.'
+      : 'Join the group before changing games.', status: 403 };
+  }
+  const recorder = !!player && typeof game.recordedBy === 'string' && game.recordedBy.toLowerCase() === player.toLowerCase();
+  if (!creator && !recorder) return { error: 'Only the player who recorded this game or a group creator can delete or restore it.', status: 403 };
+  return { name: player || rosterName(snapshot, actor) || 'Group creator' };
+}
+
 function makeGroupCode() {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789';
   return Array.from(crypto.randomBytes(8), byte => alphabet[byte % alphabet.length]).join('');
 }
 
 function groupCreator(snapshot, token, playerName) {
-  const hash = snapshot.get('creatorTokenHash');
-  if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) {
-    const tokenHash = crypto.createHash('sha256').update(token).digest();
-    if (crypto.timingSafeEqual(tokenHash, Buffer.from(hash, 'hex'))) return true;
-  }
+  if (tokenMatches(token, snapshot.get('creatorTokenHash'))) return true;
   const name = normalizeGroupPlayerName(playerName);
   const creators = snapshot.get('creatorNames');
   return !!name && groupPlayerNames(creators).some(creator => creator.toLowerCase() === name.toLowerCase());
@@ -93,7 +144,8 @@ app.post('/api/groups', async (req, res) => {
     const customCode = typeof requestedCode === 'string' ? requestedCode.trim().toUpperCase() : '';
     const creatorToken = crypto.randomBytes(32).toString('hex');
     const creatorTokenHash = crypto.createHash('sha256').update(creatorToken).digest('hex');
-    const groupData = { createdAt: new Date().toISOString(), playerNames: [name], creatorTokenHash, creatorNames: [] };
+    const { token: playerToken, hash: playerTokenHash } = newSecret();
+    const groupData = { createdAt: new Date().toISOString(), playerNames: [name], creatorTokenHash, creatorNames: [], playerTokenHashes: { [name.toLowerCase()]: playerTokenHash } };
     if (customCode) {
       if (!groupCodePattern.test(customCode)) {
         return res.status(400).json({ error: 'Group code must be 8 letters or numbers, excluding 0 and 1.' });
@@ -106,13 +158,13 @@ app.post('/api/groups', async (req, res) => {
         }
         throw error;
       }
-      return res.status(201).json({ code: customCode, playerNames: [name], creatorToken });
+      return res.status(201).json({ code: customCode, playerNames: [name], creatorToken, playerToken });
     }
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeGroupCode();
       try {
         await db.collection('recordGroups').doc(code).create(groupData);
-        return res.status(201).json({ code, playerNames: [name], creatorToken });
+        return res.status(201).json({ code, playerNames: [name], creatorToken, playerToken });
       } catch (error) {
         if (error.code !== 6 && error.code !== 'already-exists') throw error;
       }
@@ -130,9 +182,10 @@ app.get('/api/groups/:code', async (req, res) => {
   if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
   try {
     const group = db.collection('recordGroups').doc(code);
-    const [groupSnapshot, games] = await db.runTransaction(async transaction => {
+    const [groupSnapshot, games, deletedGames] = await db.runTransaction(async transaction => {
       const snapshot = await transaction.get(group);
-      return [snapshot, snapshot.exists ? await transaction.get(group.collection('games').orderBy('createdAt', 'desc')) : null];
+      if (!snapshot.exists) return [snapshot, null, null];
+      return [snapshot, await transaction.get(group.collection('games').orderBy('createdAt', 'desc')), await transaction.get(group.collection('deletedGames'))];
     }, { readOnly: true });
     if (!groupSnapshot.exists) return res.status(404).json({ error: 'Group not found.' });
     const playerNames = groupSnapshot.get('playerNames');
@@ -142,10 +195,14 @@ app.get('/api/groups/:code', async (req, res) => {
     const sameName = value => !!value && typeof value === 'string' && value.toLowerCase() === viewer?.toLowerCase();
     const isMember = !!viewer && groupPlayerNames(playerNames).some(sameName);
     const joinRequests = groupPlayerNames(groupSnapshot.get('joinRequests'));
-    return res.json({ code, ...seasonState(groupSnapshot), canManageSeasons: groupCreator(groupSnapshot, req.get('X-Creator-Token'), null), joinRequests: isMember ? joinRequests : [], pendingRequest: !!requester && joinRequests.some(value => value.toLowerCase() === requester.toLowerCase()), playerNames: groupPlayerNames(playerNames), dashboardPreferences: groupSnapshot.get('dashboardPreferences') || [], creatorNames: groupPlayerNames(creatorNames), isCreator: groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name), games: games.docs.map(doc => {
-      const game = doc.data();
-      return { id: doc.id, ...game, players: game.players.map(player => ({ ...player, name: formatGroupPlayerName(player.name) })) };
-    }) });
+    const isCreator = groupCreator(groupSnapshot, req.get('X-Creator-Token'), req.query.name);
+    const player = verifiedPlayer(groupSnapshot, viewer, req.get('X-Player-Token'));
+    const linkedPlayers = isMember || isCreator ? groupPlayerNames(playerNames).filter(name => playerLinked(groupSnapshot, name)) : [];
+    return res.json({ code, ...seasonState(groupSnapshot), canManageSeasons: groupCreator(groupSnapshot, req.get('X-Creator-Token'), null), joinRequests: isMember ? joinRequests : [], pendingRequest: !!requester && joinRequests.some(value => value.toLowerCase() === requester.toLowerCase()), playerNames: groupPlayerNames(playerNames), dashboardPreferences: groupSnapshot.get('dashboardPreferences') || [], creatorNames: groupPlayerNames(creatorNames), isCreator,
+      verifiedPlayer: player, linkedPlayers, canManageGames: verifiedCreator(groupSnapshot, req.get('X-Creator-Token'), viewer, req.get('X-Player-Token')),
+      games: games.docs.map(doc => publicGame(doc.id, doc.data())),
+      deletedGames: isMember || isCreator ? deletedGames.docs.map(doc => publicGame(doc.id, doc.data()))
+        .sort((first, second) => String(second.deletedAt).localeCompare(String(first.deletedAt))) : [] });
   } catch (error) {
     console.error('Group lookup failed:', error);
     return res.status(500).json({ error: 'Could not load group. Please try again.' });
@@ -182,6 +239,35 @@ app.post('/api/groups/:code/players', async (req, res) => {
   } catch (error) {
     console.error('Group player registration failed:', error);
     return res.status(500).json({ error: 'Could not add player to group. Please try again.' });
+  }
+});
+
+// Links a roster name to this device the first time it is opened as a member (trust on first use).
+app.post('/api/groups/:code/player-token', async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+  const code = req.params.code.toUpperCase();
+  if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+  const name = normalizeGroupPlayerName(req.body && req.body.name);
+  if (!name) return res.status(400).json({ error: 'Enter a player name up to 30 characters.' });
+  try {
+    const group = db.collection('recordGroups').doc(code);
+    const result = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(group);
+      if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+      const member = rosterName(snapshot, name);
+      if (!member) return { error: 'Join the group before linking this device.', status: 403 };
+      if (playerLinked(snapshot, member)) {
+        return { error: member + ' is already linked to another device. Ask a group creator to reset the device link.', status: 409 };
+      }
+      const { token, hash } = newSecret();
+      transaction.update(group, { playerTokenHashes: { ...playerTokenHashes(snapshot), [member.toLowerCase()]: hash } });
+      return { name: member, playerToken: token };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
+  } catch (error) {
+    console.error('Player device link failed:', error);
+    return res.status(500).json({ error: 'Could not link this device. Please try again.' });
   }
 });
 
@@ -363,7 +449,7 @@ app.post('/api/groups/:code/manage-players', async (req, res) => {
   if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
   const { name: rawName, action, creatorToken, actorName } = req.body || {};
   const name = normalizeGroupPlayerName(rawName);
-  if (!name || !['remove', 'grant'].includes(action)) return res.status(400).json({ error: 'Enter a player name and a valid action.' });
+  if (!name || !['remove', 'grant', 'reset-device'].includes(action)) return res.status(400).json({ error: 'Enter a player name and a valid action.' });
   try {
     const group = db.collection('recordGroups').doc(code);
     const result = await db.runTransaction(async transaction => {
@@ -377,10 +463,17 @@ app.post('/api/groups/:code/manage-players', async (req, res) => {
       const matches = value => value.toLowerCase() === name.toLowerCase();
       const player = playerNames.find(matches);
       if (!player) return { error: 'Player not found in the group.', status: 404 };
+      if (action === 'reset-device') {
+        if (!verifiedCreator(snapshot, creatorToken, normalizeGroupPlayerName(actorName), req.get('X-Player-Token'))) {
+          return { error: 'Open the group on your linked device or with the creator link to reset device links.', status: 403 };
+        }
+        transaction.update(group, { playerTokenHashes: withoutPlayerToken(snapshot, player) });
+        return { linkedPlayers: playerNames.filter(value => !matches(value) && playerLinked(snapshot, value)) };
+      }
       const updatedNames = action === 'remove' ? playerNames.filter(value => !matches(value)) : playerNames;
       const updatedCreators = action === 'remove' ? creatorNames.filter(value => !matches(value))
         : creatorNames.some(matches) ? creatorNames : [...creatorNames, player];
-      transaction.update(group, { playerNames: updatedNames, creatorNames: updatedCreators });
+      transaction.update(group, { playerNames: updatedNames, creatorNames: updatedCreators, ...(action === 'remove' ? { playerTokenHashes: withoutPlayerToken(snapshot, player) } : {}) });
       const actor = normalizeGroupPlayerName(actorName);
       const isCreator = groupCreator(snapshot, creatorToken, null) || !!actor && updatedCreators.some(value => typeof value === 'string' && value.toLowerCase() === actor.toLowerCase());
       return { playerNames: updatedNames, creatorNames: updatedCreators, isCreator };
@@ -643,6 +736,60 @@ async function saveRecordedGame(req, res) {
 app.post('/api/groups/:code/games', saveRecordedGame);
 app.put('/api/groups/:code/games/:gameId', saveRecordedGame);
 
+function recordedGameChange(handler) {
+  return async (req, res) => {
+    if (!db) return res.status(503).json({ error: 'Game records are unavailable. Please try again later.' });
+    const code = req.params.code.toUpperCase();
+    if (!groupCodePattern.test(code)) return res.status(404).json({ error: 'Group not found.' });
+    if (!validGameId(req.params.gameId)) return res.status(400).json({ error: 'Invalid game ID.' });
+    const actor = normalizeGroupPlayerName(req.body && req.body.actorName);
+    if (!actor) return res.status(400).json({ error: 'Enter your player name on the main menu first.' });
+    try {
+      const group = db.collection('recordGroups').doc(code);
+      const refs = { group, game: group.collection('games').doc(req.params.gameId), deleted: group.collection('deletedGames').doc(req.params.gameId) };
+      const result = await db.runTransaction(async transaction => {
+        const snapshot = await transaction.get(group);
+        if (!snapshot.exists) return { error: 'Group not found.', status: 404 };
+        return handler(transaction, snapshot, refs, actor, req.get('X-Creator-Token'), req.get('X-Player-Token'));
+      });
+      if (result.error) return res.status(result.status).json({ error: result.error });
+      return res.json(result);
+    } catch (error) {
+      console.error('Recorded game change failed:', error);
+      return res.status(500).json({ error: 'Could not update the game. Refresh the group and try again.' });
+    }
+  };
+}
+
+app.delete('/api/groups/:code/games/:gameId', recordedGameChange(async (transaction, snapshot, refs, actor, creatorToken, playerToken) => {
+  const gameSnapshot = await transaction.get(refs.game);
+  if (!gameSnapshot.exists) return { error: 'Game not found. It may already be deleted.', status: 404 };
+  const game = gameSnapshot.data();
+  if (isArchivedGame(game, seasonState(snapshot).currentSeason)) return archiveConflict;
+  const manager = gameManager(snapshot, game, actor, creatorToken, playerToken);
+  if (manager.error) return manager;
+  const deleted = { ...game, deletedBy: manager.name, deletedAt: new Date().toISOString() };
+  transaction.set(refs.deleted, deleted);
+  transaction.delete(refs.game);
+  return { deleted: publicGame(refs.game.id, deleted) };
+}));
+
+app.post('/api/groups/:code/deleted-games/:gameId/restore', recordedGameChange(async (transaction, snapshot, refs, actor, creatorToken, playerToken) => {
+  const deletedSnapshot = await transaction.get(refs.deleted);
+  if (!deletedSnapshot.exists) return { error: 'Deleted game not found. It may already be restored.', status: 404 };
+  const existing = await transaction.get(refs.game);
+  const { deletedBy, deletedAt, ...game } = deletedSnapshot.data();
+  const { currentSeason, canUndoSeasonEnd } = seasonState(snapshot);
+  if ((game.season ?? 1) !== currentSeason) return archiveConflict;
+  const manager = gameManager(snapshot, game, actor, creatorToken, playerToken);
+  if (manager.error) return manager;
+  if (existing.exists) return { error: 'A game with this ID already exists.', status: 409 };
+  transaction.set(refs.game, game);
+  transaction.delete(refs.deleted);
+  if (canUndoSeasonEnd) transaction.update(refs.group, { canUndoSeasonEnd: false });
+  return { game: publicGame(refs.game.id, game) };
+}));
+
 // ── Admin API ──────────────────────────────────────────────────────────────
 // Disabled unless ADMIN_TOKEN (at least 32 characters) is configured on the server.
 const sha256 = value => crypto.createHash('sha256').update(value).digest();
@@ -749,9 +896,11 @@ app.post('/api/admin/groups/:code/remove-player', async (req, res) => {
         creatorNames: groupPlayerNames(snapshot.get('creatorNames')).filter(value => !matches(value)),
         dashboardPreferences: (snapshot.get('dashboardPreferences') || []).filter(value => !matches(value && value.name)),
         dashboardShares: validDashboardShares(snapshot.get('dashboardShares')).filter(share => !matches(share.name)),
+        playerTokenHashes: Object.fromEntries(Object.entries(playerTokenHashes(snapshot)).filter(([key]) => !matches(key))),
       };
       transaction.update(group, update);
-      return update;
+      const { playerTokenHashes: hashes, ...visible } = update;
+      return visible;
     });
     if (result.error) return res.status(result.status).json({ error: result.error });
     return res.json(result);
