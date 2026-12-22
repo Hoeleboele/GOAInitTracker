@@ -2463,9 +2463,13 @@ test('records flow keeps URL history, drafts, tap-to-win and member deletes', as
   await page.click('#btnRecords');
   await page.fill('#groupCodeInput', 'ABCDEFGH');
   await page.click('#joinGroupForm button');
-  await expect(page).toHaveURL(/\?records=ABCDEFGH&tab=home$/);
+  await expect(page).toHaveURL(/\?records&tab=home$/);
   await page.click('#historyTab');
-  await expect(page).toHaveURL(/tab=history/);
+  await expect(page).toHaveURL(/\?records&tab=history$/);
+  await page.goBack();
+  await expect(page.locator('#homeTab')).toHaveAttribute('aria-selected', 'true');
+  await page.goForward();
+  await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
   const card = id => page.locator(`#recordsHistoryResults [data-game-id="${id}"]`);
 
   await card('g2').getByRole('button', { name: 'Edit game' }).click();
@@ -2518,6 +2522,7 @@ test('records flow keeps URL history, drafts, tap-to-win and member deletes', as
   await page.goto(url + '?records=ABCDEFGH&tab=dashboard&player=bob');
   await expect(page.locator('#dashboardTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#dashboardPlayer')).toHaveValue('bob');
+  await expect(page).toHaveURL(/\?records&tab=dashboard&player=bob/);
   await page.click('#recordsHome');
   await page.click('#btnRecords');
   await expect(page.locator('#recordsGroup')).toBeVisible();

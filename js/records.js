@@ -77,9 +77,9 @@ window.GoA = window.GoA || {};
   function routeUrl() {
     if (element('records').hidden) return window.location.pathname;
     const params = new URLSearchParams();
-    if (!group || !element('recordsEntry').hidden) params.set('records', '');
-    else {
-      params.set('records', group.code);
+    // The group code stays out of the address bar; routes resolve it from the open or last-opened group.
+    params.set('records', '');
+    if (group && element('recordsEntry').hidden) {
       if (!element('gameFormSection').hidden) {
         params.set('form', editingGameId === null ? 'new' : 'edit');
         if (editingGameId !== null) params.set('game', editingGameId);
@@ -93,7 +93,7 @@ window.GoA = window.GoA || {};
         }
       }
     }
-    return window.location.pathname + '?' + params;
+    return window.location.pathname + '?' + params.toString().replace(/^records=(?=&|$)/, 'records');
   }
 
   // Mirrors the visible records screen in the address bar so Back/Forward and deep links work.
@@ -2501,7 +2501,10 @@ window.GoA = window.GoA || {};
       if (!element('records').hidden) closeRecordsScreen();
       return;
     }
-    const code = (params.get('records') || '').trim().toUpperCase();
+    // Older links still carry the group code; current URLs mark a group screen with a tab or form instead.
+    const linkedCode = (params.get('records') || '').trim().toUpperCase();
+    const groupRoute = !!linkedCode || params.has('tab') || params.has('form');
+    const code = linkedCode || (groupRoute ? (group ? group.code : (storage.get('goa_record_group') || '').toUpperCase()) : '');
     const leavingForm = !element('gameFormSection').hidden && params.get('form') === null;
     applyingRoute = true;
     try {
