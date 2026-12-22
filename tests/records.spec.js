@@ -291,7 +291,7 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
   await expect(page.locator('#dashboardSeason')).toHaveValue('2');
   await expect(rating).toHaveText('Rating: Placement 0/3');
   await expect(page.locator('#recordsTotalGames')).toHaveText('3');
-  await expect(page.locator('#dashboardPanel-overview .records-mastery-points')).toHaveText('90 points');
+  await expect(page.locator('#dashboardPanel-overview .records-mastery-points')).toHaveText('105 points');
 
   await page.selectOption('#dashboardSeason', '1');
   await expect(rating).toHaveText('Rating: Elo 1100');
@@ -796,7 +796,7 @@ test('dashboard champion mastery earns points from wins and losses across season
       { name: 'Bob', champion: 'brynn', team: 'orange' },
     ],
   });
-  const games = [['arien', 20], ['bain', 13], ['brogan', 9], ['cutter', 5], ['dodger', 1]]
+  const games = [['arien', 12], ['bain', 9], ['brogan', 6], ['cutter', 4], ['dodger', 1]]
     .flatMap(([champion, count]) => Array.from({ length: count }, (_, index) => makeGame(champion, index)));
   games.push(makeGame('dodger', -1, 'orange'), makeGame('dodger', 1, 'orange'), makeGame('emmit', 0, 'orange'));
   await page.route('**/api/groups**', route => route.fulfill({
@@ -816,13 +816,13 @@ test('dashboard champion mastery earns points from wins and losses across season
   const points = name => row(name).locator('.records-mastery-display .records-mastery-points');
   await expect(page.getByRole('heading', { name: 'No games for this player in Season 3' })).toBeVisible();
   await expect(overview.locator('.records-mastery-row strong')).toHaveText('Arien');
-  await expect(overview.locator('.records-mastery-display .records-mastery-points')).toHaveText('600 points');
+  await expect(overview.locator('.records-mastery-display .records-mastery-points')).toHaveText('585 points');
   await dashboard.getByRole('tab', { name: 'Champions' }).click();
-  await expect(pool).toContainText('Wins add 30 points; a loss adds 15 points.');
+  await expect(pool).toContainText('Wins add 30 points, plus 5 for each consecutive win on that champion (up to +25); a loss adds 15 points.');
   await expect(row('Arien')).toContainText('Level IV');
-  await expect(points('Arien')).toHaveText('600 points');
+  await expect(points('Arien')).toHaveText('585 points');
   await pool.getByRole('button', { name: 'Load more' }).click();
-  for (const [name, level, score] of [['Bain', 'IV', 390], ['Brogan', 'III', 270], ['Cutter', 'II', 150], ['Dodger', 'I', 60], ['Emmitt', 'I', 15]]) {
+  for (const [name, level, score] of [['Bain', 'IV', 420], ['Brogan', 'III', 255], ['Cutter', 'II', 150], ['Dodger', 'I', 60], ['Emmitt', 'I', 15]]) {
     await expect(points(name)).toHaveText(score + (score === 1 ? ' point' : ' points'));
     await expect(row(name).locator('.records-mastery-badge--' + level)).toBeVisible();
   }
@@ -834,11 +834,11 @@ test('dashboard champion mastery earns points from wins and losses across season
   await page.selectOption('#dashboardRange', 'month');
   await expect(page.getByRole('heading', { name: 'No games in this period' })).toBeVisible();
   await expect(points('Arien')).toBeVisible();
-  await expect(points('Arien')).toHaveText('600 points');
+  await expect(points('Arien')).toHaveText('585 points');
 
-  games.push(makeGame('arien', 20));
+  games.push(makeGame('arien', 12));
   await page.click('#refreshRecords');
-  await expect(points('Arien')).toHaveText('630 points');
+  await expect(points('Arien')).toHaveText('640 points');
   const badge = row('Arien').locator('.records-mastery-badge--V');
   await expect(badge).toBeVisible();
   const badgeBox = await badge.boundingBox();
@@ -851,24 +851,65 @@ test('dashboard champion mastery earns points from wins and losses across season
   })).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  games.push(makeGame('arien', 21, 'orange'));
+  games.push(makeGame('arien', 13, 'orange'));
   await page.click('#refreshRecords');
-  await expect(points('Arien')).toHaveText('645 points');
+  await expect(points('Arien')).toHaveText('655 points');
   await expect(badge).toBeVisible();
   await dashboard.getByRole('tab', { name: 'Challenges' }).click();
   await expect(dashboard.locator('[data-challenge="dedicated"]')).toHaveClass(/is-unlocked/);
   await dashboard.getByRole('tab', { name: 'Champions' }).click();
-  for (let index = 22; index <= 37; index++) games.push(makeGame('arien', index));
+  games.push(makeGame('arien', 14));
   await page.click('#refreshRecords');
-  await expect(points('Arien')).toHaveText('999 points');
-  games.push(makeGame('arien', 38, 'orange'));
+  await expect(points('Arien')).toHaveText('685 points');
+  for (let index = 15; index <= 21; index++) games.push(makeGame('arien', index));
   await page.click('#refreshRecords');
-  await expect(points('Arien')).toHaveText('999 points');
+  await expect(points('Arien')).toHaveText('999+ points');
+  await expect(points('Arien')).toHaveAttribute('title', '1020 points');
+  games.push(makeGame('arien', 22, 'orange'));
+  await page.click('#refreshRecords');
+  await expect(points('Arien')).toHaveAttribute('title', '1035 points');
+  await dashboard.getByRole('tab', { name: 'Challenges' }).click();
+  await expect(dashboard.locator('[data-challenge="max-mastery"]')).toHaveClass(/is-unlocked/);
+  await dashboard.getByRole('tab', { name: 'Champions' }).click();
   await page.selectOption('#dashboardPlayer', 'bob');
-  await expect(points('Brynn')).toHaveText('999 points');
+  await expect(points('Brynn')).toHaveText('765 points');
   await expect(points('Arien')).toHaveText('0 points');
   await dashboard.getByRole('tab', { name: 'Overview' }).click();
   await expect(overview.locator('.records-mastery-row strong')).toHaveText('Brynn');
+});
+
+test('highest champion mastery breaks point ties by wins, win rate, then most recent game', async ({ page }) => {
+  let games = [];
+  const setGames = results => {
+    games = results.map(([champion, winner], index) => ({
+      id: 'tie-' + index, createdAt: new Date(Date.UTC(2026, 5, 1 + index, 12)).toISOString(), winner, winType: 'kills',
+      players: [{ name: 'Alice', champion, team: 'blue' }, { name: 'Bob', champion: 'brynn', team: 'orange' }],
+    }));
+  };
+  await page.route('**/api/groups**', route => route.fulfill({ json: { code: 'ABCDEFGH', playerNames: ['Alice'], currentSeason: 1, games } }));
+  setGames([['bain', 'blue'], ['arien', 'orange'], ['arien', 'orange']]);
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+  const top = page.locator('#dashboardPanel-overview .records-mastery-row');
+  await expect(top.locator('strong')).toHaveText('Bain');
+  await expect(top.locator('.records-mastery-points')).toHaveText('30 points');
+
+  setGames([...['blue', 'orange', 'blue', 'orange', 'blue'].map(winner => ['arien', winner]),
+    ...['blue', 'blue', 'blue', 'orange'].map(winner => ['bain', winner])]);
+  await page.click('#refreshRecords');
+  await expect(top.locator('strong')).toHaveText('Bain');
+  await expect(top.locator('.records-mastery-points')).toHaveText('120 points');
+
+  setGames([['bain', 'blue'], ['arien', 'blue']]);
+  await page.click('#refreshRecords');
+  await expect(top.locator('strong')).toHaveText('Arien');
+  setGames([['arien', 'blue'], ['bain', 'blue']]);
+  await page.click('#refreshRecords');
+  await expect(top.locator('strong')).toHaveText('Bain');
 });
 
 test('dashboard ranks teammates by shared games, wins and losses within the selected filters', async ({ page }) => {
@@ -1053,7 +1094,7 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
   await expect(card('climber-diamond').getByRole('img')).toHaveAttribute('aria-label', 'Climber: Diamond badge (locked)');
   await expect(card('siege-master').locator('.records-challenge-status')).toHaveText('0 / 5');
   await expect(card('on-fire-1')).toHaveClass(/is-unlocked/);
-  await expect(card('dedicated').locator('.records-challenge-status')).toHaveText('150 / 625 points');
+  await expect(card('dedicated').locator('.records-challenge-status')).toHaveText('200 / 625 points');
   await expect(panel.getByRole('heading', { level: 4 })).toHaveText([
     'Champion mastery', 'Roles', 'Role mastery', 'Win types', 'Streaks and consistency', 'Elo and seasons', 'Teammates and rivals',
   ]);
@@ -1061,7 +1102,7 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
   await expect(roleMastery.locator('progress')).toHaveCount(10);
   await expect(panel.locator('.records-challenge progress')).toHaveCount(48);
   const bar = id => card(id).locator('progress').evaluate(element => [element.value, element.max]);
-  expect(await bar('dedicated')).toEqual([150, 625]);
+  expect(await bar('dedicated')).toEqual([200, 625]);
   expect(await bar('giant-slayer')).toEqual([1, 1]);
   expect(await bar('triple-threat')).toEqual([1, 3]);
   const [elo, eloMax] = await bar('climber-diamond');

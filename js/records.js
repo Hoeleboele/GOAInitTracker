@@ -650,19 +650,46 @@ window.GoA = window.GoA || {};
 
   const masteryWin = 30;
   const masteryLoss = 15;
+  const masteryStreakBonus = 5;
+  const masteryStreakBonusMax = 25;
+  // Badges and the displayed points stop at the cap; the real total keeps growing so champions can still be ranked.
   const masteryCap = 999;
   const masteryLevels = [[625, 'V'], [375, 'IV'], [250, 'III'], [125, 'II'], [1, 'I']];
 
+  function addMasteryGame(mastery, champion, won, order) {
+    const stats = mastery.get(champion) || { points: 0, wins: 0, games: 0, streak: 0, lastPlayed: 0 };
+    stats.games++;
+    stats.lastPlayed = order;
+    if (won) {
+      stats.points += masteryWin + Math.min(masteryStreakBonusMax, stats.streak * masteryStreakBonus);
+      stats.wins++;
+      stats.streak++;
+    } else {
+      stats.points += masteryLoss;
+      stats.streak = 0;
+    }
+    mastery.set(champion, stats);
+  }
+
   function championMastery(games, player) {
-    const points = new Map();
-    games.forEach(game => {
-      const entry = game.players.find(entry => playerKey(entry.name) === player);
-      if (!entry) return;
-      const change = entry.team === game.winner ? masteryWin : masteryLoss;
-      const total = (points.get(entry.champion) || 0) + change;
-      points.set(entry.champion, Math.min(masteryCap, total));
-    });
-    return points;
+    const mastery = new Map();
+    games.map(game => [game, game.players.find(entry => playerKey(entry.name) === player)])
+      .filter(([, entry]) => entry)
+      .sort(([first], [second]) => compareGameOrder(first, second) || gameIdOrder(first, second))
+      .forEach(([game, entry], order) => addMasteryGame(mastery, entry.champion, entry.team === game.winner, order + 1));
+    return mastery;
+  }
+
+  function compareMastery(first = {}, second = {}) {
+    const points = (second.points || 0) - (first.points || 0);
+    const wins = (second.wins || 0) - (first.wins || 0);
+    const winRate = (second.wins || 0) * (first.games || 0) - (first.wins || 0) * (second.games || 0);
+    return points || wins || winRate || (second.lastPlayed || 0) - (first.lastPlayed || 0);
+  }
+
+  function masteryPointsLabel(points) {
+    if (points > masteryCap) return '<small class="records-mastery-points" title="' + points + ' points">' + masteryCap + '+ points</small>';
+    return '<small class="records-mastery-points">' + points + (points === 1 ? ' point' : ' points') + '</small>';
   }
 
   function masteryRow(id, points, stats) {
@@ -671,7 +698,7 @@ window.GoA = window.GoA || {};
       '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + (level ? 'Level ' + level : 'No mastery badge') + '</small>' +
       (stats ? '<small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small>' : '') + '</span>' +
       '<span class="records-mastery-display"><span class="records-mastery-badge records-mastery-badge--' + (level || 'unplayed') +
-      '" aria-hidden="true"></span><small class="records-mastery-points">' + points + (points === 1 ? ' point' : ' points') + '</small></span>' +
+      '" aria-hidden="true"></span>' + masteryPointsLabel(points) + '</span>' +
       (stats ? '<b>' + winRate(stats.wins, stats.games) + '</b>' : '') + '</div>';
   }
 
@@ -794,8 +821,8 @@ window.GoA = window.GoA || {};
     ordered.forEach(game => {
       const entry = entryFor(game);
       const won = entry.team === game.winner;
-      mastery.set(entry.champion, Math.min(masteryCap, (mastery.get(entry.champion) || 0) + (won ? masteryWin : masteryLoss)));
-      const points = Array.from(mastery.values());
+      addMasteryGame(mastery, entry.champion, won, 0);
+      const points = Array.from(mastery.values(), stats => stats.points);
       advance('dedicated', Math.max(...points), game);
       advance('max-mastery', Math.max(...points), game);
       ['jack-1', 'jack-2', 'jack-3'].forEach(id => advance(id, mastery.size, game));
@@ -896,7 +923,7 @@ window.GoA = window.GoA || {};
     const player = element('dashboardPlayer').value;
     const challenges = challengeProgress(group.games, player).flatMap(([, entries]) => entries).filter(entry => entry.unlocked);
     const mastery = championMastery(group.games, player);
-    const levels = Array.from(mastery).filter(([id]) => GoA.charData(id)).map(([id, points]) => [
+    const levels = Array.from(mastery).filter(([id]) => GoA.charData(id)).map(([id, { points }]) => [
       id, masteryLevels.length - masteryLevels.findIndex(([minimum]) => points >= minimum),
     ]);
     const achievements = [
@@ -1059,9 +1086,9 @@ window.GoA = window.GoA || {};
     const championList = Array.from(champions.entries()).sort((first, second) =>
       second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0])));
     const mastery = championMastery(group.games, selectedPlayer);
-    const pointsFor = id => mastery.get(id) || 0;
+    const pointsFor = id => mastery.get(id)?.points || 0;
     const masteryOrder = GoA.CHARACTERS.map(({ id }) => id).sort((first, second) =>
-      pointsFor(second) - pointsFor(first) || championName(first).localeCompare(championName(second)));
+      compareMastery(mastery.get(first), mastery.get(second)) || championName(first).localeCompare(championName(second)));
     const topMastery = masteryOrder[0];
     const pool = championList.map(([id]) => id).concat(masteryOrder.filter(id => !champions.has(id)));
     const emptyPeriod = !allGames.length
@@ -1165,7 +1192,8 @@ window.GoA = window.GoA || {};
         champions:
       dashboardSection('Champion pool', (games.length ? '<p class="records-dashboard-hint">Most played: ' +
         escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' : '') +
-        '<p class="records-dashboard-hint">Mastery carries over between seasons. Wins add ' + masteryWin + ' points; a loss adds ' + masteryLoss + ' points.</p>' +
+        '<p class="records-dashboard-hint">Mastery carries over between seasons. Wins add ' + masteryWin + ' points, plus ' + masteryStreakBonus +
+          ' for each consecutive win on that champion (up to +' + masteryStreakBonusMax + '); a loss adds ' + masteryLoss + ' points.</p>' +
         dashboardRows('dashboardMoreChampions', pool, id => masteryRow(id, pointsFor(id), champions.get(id)))) +
       (games.length ? dashboardSection('Champion matchup heatmap', matchupHeatmap(matchups)) : emptyPeriod),
         players:
