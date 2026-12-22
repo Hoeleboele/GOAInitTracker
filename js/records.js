@@ -782,6 +782,7 @@ window.GoA = window.GoA || {};
   const challengeRoles = ['Tactician', 'Disabler', 'Durable', 'Pusher', 'Sniper', 'Healer', 'Farming', 'Damager', 'Melee', 'Tokens'];
   const challengeWinTypes = { kills: 'executioner', push: 'siege-master', 'end-game-push': 'clutch' };
   const challengeClimbs = [['gold', 1100], ['diamond', 1300], ['master', 1400]];
+  const characterBuildingTiers = [['character-building-1', 'I', 3], ['character-building-2', 'II', 5], ['character-building-3', 'III', 7]];
   const roleMasteryWins = 12;
   const challengeGroups = () => [
     ['Champion mastery', [
@@ -825,9 +826,17 @@ window.GoA = window.GoA || {};
       ['giant-slayer', 'Giant slayer', 'Beat a team whose average Elo is at least 100 above your team\'s.', 1],
       ['social-butterfly', 'Social butterfly', 'Play with 5 different teammates.', 5],
     ]],
+    ['Bad luck', [
+      ...characterBuildingTiers.map(([id, tier, losses]) => [id, 'Character Building ' + tier, 'Lose ' + losses + ' games in a row.', losses]),
+      ['should-have-gone-home', 'Should’ve Gone Home', 'Play at least 3 games in one day and lose them all.', 3],
+      ['how-many-ways', 'How Many Ways Can This Go Wrong?', 'Lose by Kills, Push, and End Game Push at least once each.', Object.keys(challengeWinTypes).length],
+      ['placement-purgatory', 'Placement Purgatory', 'Lose all ' + placementGames + ' placement games in a season.', 1],
+      ['not-you-again', 'Not You Again', 'Lose 3 consecutive matchups against the same opponent.', 3],
+      ['redemption-arc', 'Redemption Arc', 'Win with a champion after losing your previous 3 games with that champion.', 1],
+    ]],
   ];
 
-  // Badge art bounds [sheet, left, top, right, bottom] in each 864x1152 image, excluding the baked-in labels.
+  // Badge art bounds [sheet, left, top, right, bottom], excluding the baked-in labels.
   const challengeSprites = {
     dedicated: [1, 134, 14, 334, 207], 'jack-1': [1, 145, 269, 322, 430], 'jack-2': [1, 140, 481, 327, 655], 'jack-3': [1, 147, 703, 321, 882], 'max-mastery': [1, 134, 925, 334, 1105],
     collector: [1, 557, 36, 701, 208], 'comfort-pick': [1, 565, 260, 694, 433], 'role-tactician': [1, 547, 487, 711, 656], 'role-disabler': [1, 546, 716, 712, 880], 'role-durable': [1, 546, 926, 712, 1105],
@@ -842,17 +851,22 @@ window.GoA = window.GoA || {};
     'mastery-durable': ['mastery', 96, 385, 414, 550], 'mastery-melee': ['mastery', 449, 385, 775, 550],
     'mastery-pusher': ['mastery', 96, 573, 414, 737], 'mastery-tokens': ['mastery', 449, 573, 775, 737],
     'mastery-sniper': ['mastery', 96, 761, 414, 923], 'mastery-healer': ['mastery', 96, 946, 414, 1111],
+    'character-building-1': ['character-building', 45, 45, 529, 532], 'character-building-2': ['character-building', 618, 41, 1112, 535], 'character-building-3': ['character-building', 1192, 45, 1685, 532],
+    'should-have-gone-home': ['shame', 450, 24, 798, 370], 'how-many-ways': ['shame', 870, 26, 1210, 369],
+    'placement-purgatory': ['shame', 36, 438, 380, 779], 'not-you-again': ['shame', 453, 439, 794, 779], 'redemption-arc': ['shame', 852, 430, 1202, 779],
   };
 
   function challengeBadge(id, label) {
     const [sheet, left, top, right, bottom] = challengeSprites[id];
-    const image = sheet === 'mastery' ? 'Images/masteryAchievements/AchievmentMastery.png' : 'Images/Achievmentbadges' + sheet + '.png';
+    const [image, sheetWidth, sheetHeight] = sheet === 'character-building' ? ['CharacterBuilding%20Worse.png', 1728, 576] :
+      sheet === 'shame' ? ['ShameBadges.png', 1248, 832] :
+      [sheet === 'mastery' ? 'Images/masteryAchievements/AchievmentMastery.png' : 'Images/Achievmentbadges' + sheet + '.png', 864, 1152];
     const width = right - left + 1;
     const height = bottom - top + 1;
     const scale = 64 / Math.max(width, height);
     const px = value => (value * scale).toFixed(1) + 'px';
     return '<span class="records-challenge-badge" role="img" aria-label="' + escape(label) + '"><i style="width:' + px(width) + ';height:' + px(height) +
-      ';background-image:url(' + image + ');background-size:' + px(864) + ' ' + px(1152) +
+      ';background-image:url(' + image + ');background-size:' + px(sheetWidth) + ' ' + px(sheetHeight) +
       ';background-position:-' + px(left) + ' -' + px(top) + '"></i></span>';
   }
 
@@ -888,9 +902,12 @@ window.GoA = window.GoA || {};
     const mastery = new Map();
     const roleWins = new Map();
     const winTypeWins = new Map();
+    const defeatTypes = new Set();
+    const championLossStreaks = new Map();
     const teammates = new Set();
     const teammateWins = new Map();
     const opponentWins = new Map();
+    const opponentLossStreaks = new Map();
     const days = new Map();
     const months = new Map();
     const increment = (map, key) => { map.set(key, (map.get(key) || 0) + 1); return map.get(key); };
@@ -907,6 +924,8 @@ window.GoA = window.GoA || {};
       const roles = GoA.charData(entry.champion)?.roles || [];
       if (roles.includes('Healer')) advance('support-main', ++healerGames, game);
       if (won) {
+        if (championLossStreaks.get(entry.champion) >= 3) advance('redemption-arc', 1, game);
+        championLossStreaks.delete(entry.champion);
         comfortStreak = entry.champion === comfortChampion ? comfortStreak + 1 : 1;
         comfortChampion = entry.champion;
         advance('comfort-pick', comfortStreak, game);
@@ -929,6 +948,9 @@ window.GoA = window.GoA || {};
         comfortStreak = 0;
         winStreak = 0;
         lossStreak++;
+        characterBuildingTiers.forEach(([id]) => advance(id, lossStreak, game));
+        if (Object.hasOwn(challengeWinTypes, game.winType)) advance('how-many-ways', defeatTypes.add(game.winType).size, game);
+        increment(championLossStreaks, entry.champion);
       }
       game.players.forEach(other => {
         const key = playerKey(other.name);
@@ -936,7 +958,12 @@ window.GoA = window.GoA || {};
         if (other.team === entry.team) {
           teammates.add(key);
           if (won) advance('best-friends', increment(teammateWins, key), game);
-        } else if (won) advance('nemesis', increment(opponentWins, key), game);
+        } else if (won) {
+          advance('nemesis', increment(opponentWins, key), game);
+          opponentLossStreaks.delete(key);
+        } else {
+          advance('not-you-again', increment(opponentLossStreaks, key), game);
+        }
       });
       advance('social-butterfly', teammates.size, game);
       const date = new Date(game.createdAt).toISOString().slice(0, 10);
@@ -954,11 +981,15 @@ window.GoA = window.GoA || {};
       if (rated) {
         challengeClimbs.forEach(([league]) => advance('climber-' + league, rated.score, game));
         if (rated.change === null && rated.score === placementEloByWins[placementGames]) advance('placement-pro', 1, game);
+        if (rated.change === null && rated.score === placementEloByWins[0]) advance('placement-purgatory', 1, game);
       }
       if (giantSlayers.has(game.id)) advance('giant-slayer', 1, game);
     });
-    // A day only counts as perfect once all of its games are in.
-    days.forEach(day => { if (day.games >= 2 && !day.losses) advance('perfect-day', 1, day.last); });
+    // Check full-day records after processing every game on each day.
+    days.forEach(day => {
+      if (day.games >= 2 && !day.losses) advance('perfect-day', 1, day.last);
+      if (day.games === day.losses) advance('should-have-gone-home', day.losses, day.last);
+    });
     return groups.map(([title, entries]) => [title, entries.map(([id, name, description, target, unit]) =>
       ({ id, name, description, target, unit, ...progress.get(id) }))]);
   }

@@ -1096,11 +1096,11 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
   await expect(card('on-fire-1')).toHaveClass(/is-unlocked/);
   await expect(card('dedicated').locator('.records-challenge-status')).toHaveText('200 / 625 points');
   await expect(panel.getByRole('heading', { level: 4 })).toHaveText([
-    'Champion mastery', 'Roles', 'Role mastery', 'Win types', 'Streaks and consistency', 'Elo and seasons', 'Teammates and rivals',
+    'Champion mastery', 'Roles', 'Role mastery', 'Win types', 'Streaks and consistency', 'Elo and seasons', 'Teammates and rivals', 'Bad luck',
   ]);
   const roleMastery = panel.getByRole('heading', { name: 'Role mastery', exact: true }).locator('+ ul');
   await expect(roleMastery.locator('progress')).toHaveCount(10);
-  await expect(panel.locator('.records-challenge progress')).toHaveCount(48);
+  await expect(panel.locator('.records-challenge progress')).toHaveCount(56);
   const bar = id => card(id).locator('progress').evaluate(element => [element.value, element.max]);
   expect(await bar('dedicated')).toEqual([200, 625]);
   expect(await bar('giant-slayer')).toEqual([1, 1]);
@@ -1110,7 +1110,7 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
   expect(elo).toBeGreaterThan(300);
   expect(elo).toBeLessThan(400);
   const summary = await panel.locator('.records-dashboard-hint').textContent();
-  expect(summary).toMatch(/ of 48 unlocked/);
+  expect(summary).toMatch(/ of 56 unlocked/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await page.selectOption('#dashboardSeason', '1');
@@ -1136,6 +1136,71 @@ test('dashboard challenges unlock from all recorded games and ignore dashboard f
     return new URL(image.src).pathname;
   });
   expect(artPath).toMatch(/\/Images\/masteryAchievements\/AchievmentMastery\.png$/);
+});
+
+test('bad luck challenges use full sessions, season placements, and matchup-specific streaks', async ({ page }) => {
+  const game = (name, index, champion, { day = 3, season = 1, won = false, winType = 'kills', opponent = 'Dave' } = {}) => ({
+    id: `${name}-${index}`, season, createdAt: `2026-06-0${day}T12:0${index}:00.000Z`, winner: won ? 'blue' : 'orange', winType,
+    players: [{ name, champion, team: 'blue' }, { name: opponent, champion: 'cutter', team: 'orange' }],
+  });
+  const alice = [
+    game('Alice', 0, 'bain', { day: 1 }),
+    game('Alice', 1, 'bain', { day: 1, opponent: 'Carl', winType: 'push' }),
+    game('Alice', 2, 'arien', { day: 1, winType: 'end-game-push' }),
+    game('Alice', 3, 'bain', { day: 2, season: 2, opponent: 'Carl' }),
+    game('Alice', 4, 'arien', { day: 2, season: 2, opponent: 'Frank' }),
+    game('Alice', 5, 'arien', { day: 2, season: 2, opponent: 'Frank' }),
+    game('Alice', 6, 'arien', { day: 2, season: 2 }),
+    game('Alice', 7, 'bain', { day: 2, season: 2, won: true }),
+  ];
+  const erin = Array.from({ length: 5 }, (_, index) => game('Erin', index, 'bain', {
+    won: index === 2, winType: ['kills', 'end-game-push', 'push'][index % 3],
+  }));
+  await page.route('**/api/groups**', route => route.fulfill({
+    json: { code: 'ABCDEFGH', playerNames: ['Alice', 'Erin'], currentSeason: 2, games: [...alice, ...erin].reverse() },
+  }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+  await page.click('#dashboardTab');
+  await page.locator('#recordsDashboardContent').getByRole('tab', { name: 'Challenges' }).click();
+
+  const badges = page.getByRole('heading', { name: 'Bad luck', exact: true }).locator('+ ul');
+  const card = id => badges.locator(`[data-challenge="${id}"]`);
+  for (const [id, index] of [
+    ['character-building-1', 2], ['character-building-2', 4], ['character-building-3', 6],
+    ['should-have-gone-home', 2], ['how-many-ways', 2], ['placement-purgatory', 2],
+    ['not-you-again', 6], ['redemption-arc', 7],
+  ]) {
+    await expect(card(id).locator('time')).toHaveAttribute('datetime', alice[index].createdAt);
+  }
+  const tierArt = [];
+  for (const tier of [1, 2, 3]) {
+    tierArt.push(await card('character-building-' + tier).getByRole('img').locator('i').evaluate(async badge => {
+      const style = getComputedStyle(badge);
+      const image = new Image();
+      image.src = style.backgroundImage.slice(5, -2);
+      await image.decode();
+      return { path: new URL(image.src).pathname, position: parseFloat(style.backgroundPositionX), width: badge.clientWidth };
+    }));
+  }
+  expect(tierArt.every(art => art.path.endsWith('/CharacterBuilding%20Worse.png') && art.width > 60)).toBe(true);
+  expect(tierArt[0].position).toBeGreaterThan(tierArt[1].position);
+  expect(tierArt[1].position).toBeGreaterThan(tierArt[2].position);
+  const sprite = await card('redemption-arc').getByRole('img').locator('i').evaluate(async badge => {
+    const image = new Image();
+    image.src = getComputedStyle(badge).backgroundImage.slice(5, -2);
+    await image.decode();
+    return new URL(image.src).pathname;
+  });
+  expect(sprite).toMatch(/\/ShameBadges\.png$/);
+
+  await page.selectOption('#dashboardPlayer', 'erin');
+  await expect(badges.locator('.is-unlocked')).toHaveCount(0);
+  await expect(card('not-you-again').locator('progress')).toHaveJSProperty('value', 2);
+  await expect(card('how-many-ways').locator('progress')).toHaveJSProperty('value', 2);
 });
 
 test('dashboard sections collapse and list previews expand independently within a season', async ({ page }) => {
