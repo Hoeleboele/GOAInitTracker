@@ -355,13 +355,27 @@ input  { font-family: inherit; outline: none; }
 .records-match-winner { padding: 4px 9px; border-radius: 999px; background: var(--crystal); color: var(--bg); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-shadow: none; }
 .records-match-team.orange .records-match-winner { background: var(--orange-lt); }
 .records-match-players { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; }
-.records-match-players--split { display: grid; grid-template-columns: repeat(var(--players), minmax(0, 1fr)); }
-.records-match-players--split .records-match-player:not(:first-child) { padding-left: 12%; }
+.records-match-players--split { display: grid; grid-template-columns: repeat(var(--players), minmax(0, 1fr)); gap: 14px; }
+.records-match-players--split .records-match-player + .records-match-player { padding-left: 12%; }
 .records-match-player { text-shadow: 0 1px 3px rgba(0,0,0,.85); }
 .records-match-player, .records-champion-stats > div { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 .records-match-player img, .records-champion-stats img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; }
+.records-match-players--split .records-match-player { gap: min(8px, 7%); }
+.records-match-players--split .records-match-player img { flex: none; width: min(36px, 38%); height: auto; aspect-ratio: 1; }
+.records-match-players--split .records-match-player > span { min-width: 0; overflow-wrap: anywhere; }
 .records-match-player small, .records-stat small { display: block; color: var(--muted); font-size: 11px; }
 .records-match-player .records-match-placement { color: var(--scroll-lt); font-size: 10px; }
+.records-match-team--paged .records-match-players { display: grid; }
+.records-match-player-page {
+  grid-area: 1 / 1;
+  align-content: start;
+  visibility: hidden;
+}
+.records-match-player-page.current { visibility: visible; }
+.records-match-player-page > .records-match-art::after { background: rgba(19,16,13,.4); }
+.records-lineup-controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; padding: 0 10px 10px; }
+.records-lineup-controls button { min-height: 44px; }
+.records-lineup-status { color: var(--muted); font-size: 12px; }
 .records-empty { text-align: center; padding: 70px 16px; }
 .records-empty h3 { font-size: 16px; }
 .records-stat { border-bottom: 1px solid var(--line-warm); }

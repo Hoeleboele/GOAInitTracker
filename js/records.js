@@ -314,16 +314,49 @@ window.GoA = window.GoA || {};
       (lines ? '<svg viewBox="0 0 100 100" preserveAspectRatio="none">' + lines + '</svg>' : '') + '</div>';
   }
 
+  const lineupPageSize = 3;
+  const lineupInterval = 3000;
+  const reducedLineupMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const lineupTimers = new WeakMap();
+  const lineupObserver = new IntersectionObserver(entries => {
+    for (const { target: card, isIntersecting } of entries) {
+      stopLineupTimer(card);
+      const controls = card.querySelector('[data-lineup-playing]');
+      if (!isIntersecting || !controls || !card.isConnected) continue;
+      lineupTimers.set(card, setInterval(() => {
+        if (!document.hidden && !card.querySelector('.records-match-players:focus-within')) {
+          advanceMatchLineup(card, controls);
+        }
+      }, lineupInterval));
+    }
+  });
+
   function matchCard(game, idAttribute = 'data-game-id', groupedByDay = false) {
+    let pageCount = 1;
     const teams = ['blue', 'orange'].map(team => {
       const isWinner = game.winner === team;
       const players = game.players.filter(player => player.team === team);
-      return '<div class="records-match-team ' + team + (isWinner ? ' winner' : '') + '">' + matchTeamArt(players) +
+      const teamPages = Math.ceil(players.length / lineupPageSize);
+      pageCount = Math.max(pageCount, teamPages);
+      const paged = teamPages > 1;
+      const lineup = paged ? Array.from({ length: teamPages }, (_, index) => {
+        const page = players.slice(index * lineupPageSize, (index + 1) * lineupPageSize);
+        return '<div class="records-match-player-page records-match-players--split' + (index === 0 ? ' current' : '') + '" style="--players:' + page.length + '">' +
+          matchTeamArt(page) + page.map(player => matchPlayer(game, player)).join('') + '</div>';
+      }).join('') : players.map(player => matchPlayer(game, player)).join('');
+      return '<div class="records-match-team ' + team + (isWinner ? ' winner' : '') + (paged ? ' records-match-team--paged' : '') + '">' + (paged ? '' : matchTeamArt(players)) +
         '<strong>' + (team === 'blue' ? 'Blue' : 'Orange') +
-        (isWinner ? '<span class="records-match-winner">Winner</span>' : '') + '</strong><div class="records-match-players' + (players.length && players.length <= 3 ? ' records-match-players--split" style="--players:' + players.length : '') + '">' +
-        players.map(player => matchPlayer(game, player)).join('') +
+        (isWinner ? '<span class="records-match-winner">Winner</span>' : '') + '</strong><div class="records-match-players' + (players.length && !paged ? ' records-match-players--split" style="--players:' + players.length : '') + '">' +
+        lineup +
         '</div></div>';
     }).join('');
+    const autoplay = !reducedLineupMotion.matches;
+    const lineupControls = pageCount > 1
+      ? '<div class="records-lineup-controls" role="group" aria-label="Match lineup" data-lineup-count="' + pageCount + '"' + (autoplay ? ' data-lineup-playing' : '') + '>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-toggle-lineup>' + (autoplay ? 'Pause rotation' : 'Play rotation') + '</button>' +
+        '<span class="records-lineup-status" aria-live="' + (autoplay ? 'off' : 'polite') + '">Lineup 1 of ' + pageCount + '</span>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-next-lineup>Next lineup</button></div>'
+      : '';
     const date = new Date(game.createdAt);
     const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
     const dayLabel = game.dayNumber == null ? '' : dayGameLabel(game.dayNumber);
@@ -332,13 +365,57 @@ window.GoA = window.GoA || {};
       '<span class="records-match-attribution">Recorded by ' + escape(game.recordedBy || 'unknown') + '</span>' +
       (group.spectator ? '' : '<div class="records-match-actions"><button type="button" class="btn btn-sm btn-ghost" data-copy-game="' + escape(game.id) + '">Copy game</button>' +
         (archivedGame(game) ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-edit-game="' + escape(game.id) + '">Edit game</button>') +
-        '</div>') + '</div><div class="records-match-teams">' + teams + '</div></article>';
+        '</div>') + '</div><div class="records-match-teams">' + teams + '</div>' + lineupControls + '</article>';
+  }
+
+  function advanceMatchLineup(card, controls) {
+    const count = Number(controls.dataset.lineupCount);
+    const next = (Number(controls.dataset.lineupIndex || 0) + 1) % count;
+    controls.dataset.lineupIndex = next;
+    card.querySelectorAll('.records-match-team--paged').forEach(team => {
+      const pages = team.querySelectorAll('.records-match-player-page');
+      pages.forEach((page, index) => page.classList.toggle('current', index === next % pages.length));
+    });
+    controls.querySelector('.records-lineup-status').textContent = 'Lineup ' + (next + 1) + ' of ' + count;
+  }
+
+  function stopLineupTimer(card) {
+    clearInterval(lineupTimers.get(card));
+    lineupTimers.delete(card);
+  }
+
+  function updateLineupObservation(card, playing) {
+    if (playing) lineupObserver.observe(card);
+    else {
+      lineupObserver.unobserve(card);
+      stopLineupTimer(card);
+    }
+  }
+
+  function renderMatchList(container, html) {
+    container.querySelectorAll('[data-lineup-playing]').forEach(controls => updateLineupObservation(controls.closest('.records-match'), false));
+    container.innerHTML = html;
+    container.querySelectorAll('[data-lineup-playing]').forEach(controls => updateLineupObservation(controls.closest('.records-match'), true));
+  }
+
+  function handleMatchLineup(event) {
+    const button = event.target.closest('[data-next-lineup], [data-toggle-lineup]');
+    if (!button) return;
+    const controls = button.closest('.records-lineup-controls');
+    const card = controls.closest('.records-match');
+    const next = button.hasAttribute('data-next-lineup');
+    const playing = !next && !controls.hasAttribute('data-lineup-playing');
+    controls.toggleAttribute('data-lineup-playing', playing);
+    controls.querySelector('[data-toggle-lineup]').textContent = playing ? 'Pause rotation' : 'Play rotation';
+    controls.querySelector('.records-lineup-status').setAttribute('aria-live', playing ? 'off' : 'polite');
+    updateLineupObservation(card, playing);
+    if (next) advanceMatchLineup(card, controls);
   }
 
   function renderHomeRecent(games) {
-    element('recordsHomeRecent').innerHTML = games.length
+    renderMatchList(element('recordsHomeRecent'), games.length
       ? '<div class="records-list-heading"><span>LAST ' + Math.min(3, games.length) + ' MATCHES</span><button type="button" class="records-view-all" data-view-history>View all matches →</button></div>' + games.slice(0, 3).map(game => matchCard(game, 'data-home-game')).join('')
-      : '<div class="records-empty"><h3>No games recorded yet</h3><p>Your group\'s latest matches will appear here.</p></div>';
+      : '<div class="records-empty"><h3>No games recorded yet</h3><p>Your group\'s latest matches will appear here.</p></div>');
   }
 
   function historyFilterValues() {
@@ -394,17 +471,17 @@ window.GoA = window.GoA || {};
     element('historyFilters').hidden = !group.games.length;
     updateFiltersToggle();
     if (!group.games.length) {
-      results.innerHTML = '<div class="records-empty"><h3>No games recorded yet</h3><p>Your group\'s matches will appear here.</p></div>';
+      renderMatchList(results, '<div class="records-empty"><h3>No games recorded yet</h3><p>Your group\'s matches will appear here.</p></div>');
       return;
     }
     const games = periodGames();
     if (!games.length) {
-      results.innerHTML = '<div class="records-empty"><h3>No games in this period</h3><p>Try another season or time range.</p></div>';
+      renderMatchList(results, '<div class="records-empty"><h3>No games in this period</h3><p>Try another season or time range.</p></div>');
       return;
     }
     const filteredGames = games.filter(game => matchesHistoryFilters(game, filters));
     if (!filteredGames.length) {
-      results.innerHTML = '<div class="records-empty"><h3>No matching games</h3><p>Try changing or clearing the filters.</p></div>';
+      renderMatchList(results, '<div class="records-empty"><h3>No matching games</h3><p>Try changing or clearing the filters.</p></div>');
       return;
     }
     const shown = filteredGames.slice(0, historyLimit);
@@ -429,7 +506,7 @@ window.GoA = window.GoA || {};
     if (filteredGames.length > shown.length) {
       html += '<button type="button" class="btn btn-sm btn-secondary records-show-more" data-show-more-history>Show more (' + (filteredGames.length - shown.length) + ' left)</button>';
     }
-    results.innerHTML = html;
+    renderMatchList(results, html);
   }
 
   const playerKey = name => name.replace(/\s+/g, '').toLowerCase();
@@ -2358,6 +2435,8 @@ window.GoA = window.GoA || {};
     if (game) showGameForm(game, button.hasAttribute('data-copy-game'));
   };
   element('recordsHistory').addEventListener('click', editFromMatchCard);
+  element('recordsHistory').addEventListener('click', handleMatchLineup);
+  element('recordsHomePanel').addEventListener('click', handleMatchLineup);
   element('recordsHomePanel').addEventListener('click', event => {
     const archive = event.target.closest('[data-archive-tab]');
     if (archive) {

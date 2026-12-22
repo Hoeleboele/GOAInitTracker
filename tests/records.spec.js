@@ -1850,6 +1850,121 @@ test('new game team size presets resize both teams and keep filled slots where p
   await expect(page.locator('#recordRosterChips').getByRole('button', { name: 'Diane' })).toBeEnabled();
 });
 
+test('larger match cards rotate every three seconds and align entries like regular cards', async ({ page }) => {
+  const teams = ['blue', 'orange'];
+  const champions = ['arien', 'bain', 'cutter', 'brogan', 'arien'];
+  const games = [2, 3, 4, 5].map(size => ({
+    id: 'game-' + size, createdAt: `2026-06-0${size}T12:00:00.000Z`, winner: 'blue', winType: 'kills',
+    players: teams.flatMap(team => champions.slice(0, size).map((champion, index) => ({
+      name: `${team}player${index + 1}`, champion, team,
+    }))),
+  }));
+  await page.setViewportSize({ width: 320, height: 740 });
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 60000);
+  await page.route('**/api/groups**', route => route.fulfill({
+    json: { code: 'ABCDEFGH', playerNames: ['Alice'], games },
+  }));
+  await page.goto(pathToFileURL(path.join(__dirname, '..', 'index.html')).href);
+  await page.fill('#nameInput', 'Alice');
+  await page.click('#btnRecords');
+  await page.fill('#groupCodeInput', 'ABCDEFGH');
+  await page.click('#joinGroupForm button');
+
+  const homeCard = page.locator('[data-home-game="game-5"]');
+  const card = size => page.locator(`[data-game-id="game-${size}"]`);
+  const bringIntoView = async match => {
+    await match.scrollIntoViewIfNeeded();
+    // Let viewport observers process the scroll before advancing the paused clock.
+    await match.evaluate(element => new Promise(resolve => {
+      const observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(element);
+    }));
+  };
+  const checkLineup = async (match, from, to) => {
+    for (const team of teams) {
+      const entries = match.locator(`.${team} .records-match-player:visible`);
+      await expect(entries.locator('[data-view-dashboard]')).toHaveText(
+        champions.slice(from, to).map((_, index) => new RegExp(`${team}player${from + index + 1}`, 'i'))
+      );
+      await expect(entries.locator('[data-filter-champion]')).toHaveCount(to - from);
+      const art = match.locator(`.${team} .records-match-art:visible img`);
+      await expect(art).toHaveCount(to - from);
+      for (let index = from; index < to; index++) {
+        await expect(art.nth(index - from)).toHaveAttribute('src', new RegExp(`/${champions[index]}\\.[\\w]+$`, 'i'));
+      }
+    }
+  };
+  const positions = (match, team) => match.locator(`.${team} .records-match-player:visible`).evaluateAll(entries =>
+    entries.map(entry => {
+      const teamLeft = entry.closest('.records-match-team').getBoundingClientRect().left;
+      const portrait = entry.querySelector('img').getBoundingClientRect();
+      const text = entry.querySelector(':scope > span').getBoundingClientRect();
+      return {
+        portraitX: portrait.left - teamLeft,
+        textX: text.left - teamLeft,
+        besidePortrait: text.left >= portrait.right,
+        labelsFit: Array.from(entry.querySelectorAll('button')).every(button => button.scrollWidth <= button.clientWidth + 1),
+      };
+    }));
+  const checkAlignment = async (match, size) => {
+    for (const team of teams) {
+      const layout = await positions(match, team);
+      expect(layout).toEqual(await positions(card(size), team));
+      expect(layout.every(entry => entry.besidePortrait && entry.labelsFit)).toBe(true);
+    }
+  };
+
+  await bringIntoView(homeCard);
+  await expect(homeCard.getByRole('button', { name: 'Pause rotation' })).toBeVisible();
+  await page.clock.runFor(2999);
+  await checkLineup(homeCard, 0, 3);
+  await page.clock.runFor(1);
+  await checkLineup(homeCard, 3, 5);
+
+  await page.click('#historyTab');
+  await expect(card(3).getByRole('group', { name: 'Match lineup' })).toHaveCount(0);
+  await bringIntoView(card(5));
+  await checkLineup(card(5), 0, 3);
+  await checkAlignment(card(5), 3);
+  const firstHeight = (await card(5).boundingBox()).height;
+  await page.clock.runFor(3000);
+  await checkLineup(card(5), 3, 5);
+  await checkAlignment(card(5), 2);
+  expect((await card(5).boundingBox()).height).toBe(firstHeight);
+  await expect(homeCard.locator('.records-lineup-status')).toHaveText('Lineup 2 of 2');
+
+  await card(5).getByRole('button', { name: 'Pause rotation' }).click();
+  await page.clock.runFor(3000);
+  await checkLineup(card(5), 3, 5);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await checkAlignment(card(5), 2);
+  await card(5).getByRole('button', { name: 'Play rotation' }).click();
+  await bringIntoView(card(5));
+  await page.clock.runFor(3000);
+  await checkLineup(card(5), 0, 3);
+  await checkAlignment(card(5), 3);
+
+  const firstPage = await card(4).locator('.records-lineup-status').textContent() === 'Lineup 1 of 2';
+  await card(4).getByRole('button', { name: 'Next lineup' }).click();
+  await expect(card(4).getByRole('button', { name: 'Play rotation' })).toBeVisible();
+  await checkLineup(card(4), firstPage ? 3 : 0, firstPage ? 4 : 3);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('#toggleRecordsFilters');
+  await page.fill('#historyPlayerFilter', 'blueplayer');
+  await bringIntoView(card(5));
+  await expect(card(5).getByRole('button', { name: 'Play rotation' })).toBeVisible();
+  await page.clock.runFor(3000);
+  await checkLineup(card(5), 0, 3);
+});
+
 test('mobile match form keeps Save game and save errors in reach while scrolling', async ({ page }) => {
   const players = [
     { name: 'Alice', champion: 'arien', team: 'blue' },
