@@ -1,0 +1,60 @@
+.records-champion-page { padding-top: 18px; }
+.records-champion-back { margin-bottom: 16px; }
+.records-champion-hero {
+  display: grid;
+  grid-template-columns: minmax(220px, 380px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(20px, 5vw, 56px);
+  padding: 18px;
+  border: 1px solid var(--line-warm);
+  border-radius: var(--r-lg);
+  background: linear-gradient(120deg, rgba(68, 196, 236, .12), transparent 70%), var(--panel);
+}
+.records-champion-hero > img {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  border-radius: 8px;
+  object-fit: cover;
+  object-position: center 30%;
+}
+.records-champion-identity h2 { margin: 4px 0 10px; font-size: clamp(30px, 5vw, 52px); line-height: 1.1; }
+.records-champion-identity > p:last-child { margin: 0; color: var(--muted); }
+.records-champion-cards { margin-top: 30px; }
+.records-champion-cards h3 { margin: 0 0 14px; font-size: 22px; }
+.records-champion-cards h3 span { color: var(--muted); font-size: 14px; font-weight: 500; }
+.records-champion-card-status { min-height: 1em; color: var(--muted); font-size: 13px; }
+.records-champion-card-status.is-error { color: var(--error); }
+.records-champion-card-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.records-champion-card { overflow: hidden; border: 1px solid var(--line-warm); border-radius: 8px; background: var(--panel); }
+.records-champion-card-open {
+  display: grid;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: zoom-in;
+}
+.records-champion-card-open:focus-visible { outline: 2px solid var(--crystal); outline-offset: -2px; }
+.records-champion-card-open img { display: block; width: 100%; aspect-ratio: 1192 / 1664; object-fit: cover; background: var(--panel2); }
+.records-champion-card-info { display: grid; gap: 2px; padding: 9px 10px 11px; }
+.records-champion-card-info strong { overflow-wrap: anywhere; font-size: 14px; }
+.records-champion-card-info small { color: var(--muted); font-size: 11px; }
+.records-champion-card-preview { width: min(520px, calc(100vw - 32px)); }
+.records-champion-card-preview .records-section-head { align-items: flex-start; }
+.records-champion-card-preview .records-section-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.records-champion-card-preview > img { display: block; width: 100%; max-height: calc(100vh - 140px); margin: 14px auto 0; object-fit: contain; }
+@media (max-width: 640px) {
+  .records-champion-hero { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .records-champion-hero > img { max-height: 55vh; object-position: center 25%; }
+  .records-champion-card-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+}

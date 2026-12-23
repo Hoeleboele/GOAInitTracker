@@ -9,6 +9,13 @@ async function pickChampion(row, champion) {
   await row.page().locator(`#championGrid [data-champion="${champion}"]`).click();
 }
 
+async function reopenGroup(page) {
+  const spectator = await page.locator('#recordsSpectatorNotice').isVisible();
+  await page.click('#changeGroup');
+  await page.click(spectator && await page.locator('#spectateGroup').isVisible() ? '#spectateGroup' : '#joinGroup');
+  await expect(page.locator('#recordsGroup')).toBeVisible();
+}
+
 test('upcoming champions are preview-only and open artwork from Game Records Home', async ({ page }) => {
   const upcoming = ['Cordelia', 'Desmond', 'Isaac', 'Jet', 'Kendryck', 'Luthor', 'Quinton', 'Valkra', 'Yin', 'Zeth'];
   await page.route('**/socket.io/socket.io.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
@@ -82,7 +89,7 @@ test('upcoming champions are preview-only and open artwork from Game Records Hom
   await expect(page.locator('#historyChampionFilter option[value="cordelia"]')).toHaveCount(0);
 });
 
-test('game records opens on the group home with the last three matches and preserves tab selection when refreshed', async ({ page }) => {
+test('game records loads group changes on entry, not when switching tabs', async ({ page }) => {
   const games = ['26', '29', '27', '28'].map((day, index) => ({
     id: 'game-' + day, createdAt: '2026-06-' + day + 'T12:00:00.000Z', winner: index % 2 ? 'orange' : 'blue', winType: 'kills',
     players: [
@@ -126,15 +133,24 @@ test('game records opens on the group home with the last three matches and prese
   await expect(page.locator('#gameFormTitle')).toBeVisible();
   await page.click('#cancelGame');
 
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0);
+  games.push({ ...games[0], id: 'new-game' });
   await page.click('#historyTab');
-  await page.click('#refreshRecords');
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(4);
+  await reopenGroup(page);
   await expect(page.locator('#historyTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#recordsHistory')).toBeVisible();
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(5);
+  await page.click('#recordsHome');
+  games.push({ ...games[0], id: 'another-game' });
+  await page.goBack();
+  await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveCount(6);
   await page.click('#recordsHome');
   await page.click('#btnRecords');
   await expect(page.locator('#recordsGroup')).toBeVisible();
   await expect(page.locator('#homeTab')).toHaveAttribute('aria-selected', 'true');
   await expect(home).toBeVisible();
+  await expect(home.locator('#recordsTotalGames')).toHaveText('6');
   await page.click('#changeGroup');
   await expect(page.locator('#recordsEntry')).toBeVisible();
   await expect(page.locator('#groupCodeInput')).toHaveValue('ABCDEFGH');
@@ -185,7 +201,7 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(page.getByRole('img', { name: 'Unranked badge' })).toHaveClass(/records-league-badge--unranked/);
 
   games.unshift(game('c', 3, 'blue'));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(rating).toHaveText('Rating: Elo 1100');
   await expect(page.getByRole('img', { name: 'Gold badge' })).toHaveClass(/records-league-badge--gold/);
   await expect(dashboard.getByRole('img', { name: 'Starting Elo 1100 after placements' })).toBeVisible();
@@ -195,7 +211,7 @@ test('Elo placements and team ratings replay deterministically after history cha
   await expect(bob).toContainText('Iron');
 
   games = games.map(game => game.id === 'c' ? { ...game, winner: 'orange' } : game);
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(alice).toContainText('Silver');
   await expect(bob).toContainText('Bronze');
   await expect(page.locator('#recordsRoster li', { hasText: 'Alice' })).toContainText('Elo 1050');
@@ -203,7 +219,7 @@ test('Elo placements and team ratings replay deterministically after history cha
 
   const lineup = [...players, { name: 'Carol', champion: 'cutter', team: 'orange' }];
   games.unshift(game('d', 3, 'orange', lineup));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(alice).toContainText('Silver');
   await expect(bob).toContainText('Silver');
   await expect(page.locator('#recordsStatsList .records-stat', { hasText: 'Carol' })).toContainText('Placement 1/3');
@@ -217,9 +233,9 @@ test('Elo placements and team ratings replay deterministically after history cha
   }
   await expect(highlighted.locator('summary')).toHaveCSS('background-color', 'rgba(243, 207, 112, 0.12)');
   games.reverse();
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(alice).toContainText('Silver');
-  await expect(page.getByLabel('Sort players')).toHaveValue('name');
+  await expect(page.getByLabel('Sort players')).toHaveValue('elo');
   await page.click('#dashboardTab');
   await expect(rating).toHaveText('Rating: Elo 1011');
   await expect(dashboard.locator('.records-elo-delta')).toHaveText('−39 last game');
@@ -275,7 +291,7 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
   await expect(page.locator('#recordsSeason')).toHaveText('Season 1');
   await expect(page.locator('#recordsSeasonControls')).toBeHidden();
   await page.evaluate(() => localStorage.setItem('goa_record_creator_ABCDEFGH', 'test-token'));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await page.locator('#recordsSeasonControls summary').click();
   await page.click('#dashboardTab');
   const rating = page.locator('#recordsDashboardContent .records-rating');
@@ -309,7 +325,7 @@ test('season management confirms rollover, resets Elo, and keeps past dashboards
 
   state = { currentSeason: 2, canUndoSeasonEnd: false };
   games.unshift({ ...games[0], id: 'new-season', season: 2 });
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(page.locator('#dashboardSeason')).toHaveValue('2');
   await expect(rating).toHaveText('Rating: Placement 1/3');
   await expect(page.locator('#recordsDashboardContent [data-dashboard-game]')).toHaveAttribute('data-dashboard-game', 'new-season');
@@ -399,7 +415,7 @@ test('loss protection starts after placements, is spent on a loss, and returns a
   ]) {
     const day = games.length + 1;
     games.push({ id: String(day), createdAt: `2026-06-0${day}T12:00:00.000Z`, winner, winType: 'kills', players });
-    await page.click('#refreshRecords');
+    await reopenGroup(page);
     await expect(rating).toHaveText('Elo ' + bobElo);
     await expect(page.locator('.records-elo-delta span').first()).toHaveText(bobChange);
   }
@@ -654,7 +670,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await second.selectOption('#championStatsSort', 'name');
   await expect(second.locator('#recordsChampionStatsList .records-champion-total strong').first()).toHaveText('Arien');
   await second.click('#statsTab');
-  await first.click('#refreshRecords');
+  await reopenGroup(first);
   await expect(first.locator('#recordsHistory')).toContainText('Kills victory');
   await first.click('#statsTab');
   await expect(first.locator('#recordsStats')).toContainText('1 wins / 2 games');
@@ -674,7 +690,7 @@ test('group games and player statistics are shared across devices', async ({ bro
   await expect(first.locator('#recordsHistory')).toContainText('Kills victory');
   expect(games).toHaveLength(2);
   expect(games[0].winner).toBe('blue');
-  await second.click('#refreshRecords');
+  await reopenGroup(second);
   await expect(second.locator('#recordsStats')).toContainText('2 wins / 2 games');
   await second.locator('summary', { hasText: 'Alice' }).click();
   await expect(second.locator('.records-stat', { hasText: 'Alice' }).locator('.records-champion-stats')).toContainText('100%');
@@ -743,7 +759,7 @@ test('player dashboard derives group results and opens matches from history', as
   await expect(dashboard.locator('.records-summary-card strong')).toHaveText(['6', '3', '50%', '2 losses']);
   await expect(dashboard).toContainText('No teammates yet.');
   games = games.map((game, index) => index === 0 ? { ...game, winner: 'orange' } : game);
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(page.locator('#dashboardPlayer')).toHaveValue('bob');
   await expect(dashboard.locator('.records-summary-card strong')).toHaveText(['6', '4', '67%', '1 win']);
 
@@ -766,20 +782,20 @@ test('player dashboard derives group results and opens matches from history', as
   games = games.map((game, index) => index === 0 ? {
     ...game, players: game.players.map(player => player.team === 'blue' && player.champion === 'arien' ? { ...player, champion: 'brogan' } : player),
   } : game);
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await page.selectOption('#dashboardPlayer', 'alice');
   await expect(championImage).toHaveAttribute('src', 'CharacterIcons/Arien.webp');
   games = games.map((game, index) => index === 1 ? {
     ...game, players: game.players.map(player => player.team === 'blue' && player.champion === 'arien' ? { ...player, champion: 'brogan' } : player),
   } : game);
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(championImage).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
   await expect(backdrop).toHaveAttribute('src', 'avatars_full/brogan.webp');
   await page.selectOption('#dashboardPlayer', '');
   await expect(championImage).toHaveCount(0);
   await expect(dashboard).toContainText('Select a recorded player');
   games = [];
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(dashboard).toContainText('No player games yet');
 });
 
@@ -837,7 +853,7 @@ test('dashboard champion mastery earns points from wins and losses across season
   await expect(points('Arien')).toHaveText('585 points');
 
   games.push(makeGame('arien', 12));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(points('Arien')).toHaveText('640 points');
   const badge = row('Arien').locator('.records-mastery-badge--V');
   await expect(badge).toBeVisible();
@@ -852,21 +868,21 @@ test('dashboard champion mastery earns points from wins and losses across season
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   games.push(makeGame('arien', 13, 'orange'));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(points('Arien')).toHaveText('655 points');
   await expect(badge).toBeVisible();
   await dashboard.getByRole('tab', { name: 'Challenges' }).click();
   await expect(dashboard.locator('[data-challenge="dedicated"]')).toHaveClass(/is-unlocked/);
   await dashboard.getByRole('tab', { name: 'Champions' }).click();
   games.push(makeGame('arien', 14));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(points('Arien')).toHaveText('685 points');
   for (let index = 15; index <= 21; index++) games.push(makeGame('arien', index));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(points('Arien')).toHaveText('999+ points');
   await expect(points('Arien')).toHaveAttribute('title', '1020 points');
   games.push(makeGame('arien', 22, 'orange'));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(points('Arien')).toHaveAttribute('title', '1035 points');
   await dashboard.getByRole('tab', { name: 'Challenges' }).click();
   await expect(dashboard.locator('[data-challenge="max-mastery"]')).toHaveClass(/is-unlocked/);
@@ -900,15 +916,15 @@ test('highest champion mastery breaks point ties by wins, win rate, then most re
 
   setGames([...['blue', 'orange', 'blue', 'orange', 'blue'].map(winner => ['arien', winner]),
     ...['blue', 'blue', 'blue', 'orange'].map(winner => ['bain', winner])]);
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(top.locator('strong')).toHaveText('Bain');
   await expect(top.locator('.records-mastery-points')).toHaveText('120 points');
 
   setGames([['bain', 'blue'], ['arien', 'blue']]);
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(top.locator('strong')).toHaveText('Arien');
   setGames([['arien', 'blue'], ['bain', 'blue']]);
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(top.locator('strong')).toHaveText('Bain');
 });
 
@@ -1028,7 +1044,7 @@ test('dashboard ranks roles from the selected player and filtered champion games
   await expect(roles).toContainText('No roles available for these champions.');
   await expect(icons).toHaveCount(0);
   games[0].players[0].champion = 'sabina';
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await page.selectOption('#dashboardPlayer', 'alice');
   await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Disabler', 'Durable', 'Pusher']);
   await expect(roles.locator('li span')).toHaveText(['11 games', '11 games', '11 games']);
@@ -1036,7 +1052,7 @@ test('dashboard ranks roles from the selected player and filtered champion games
     id: 'weighted-' + index, season: 1, createdAt: date(100), winner: 'blue', winType: 'kills',
     players: [{ name: 'Alice', champion, team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
   })));
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await page.selectOption('#dashboardSeason', '1');
   await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Pusher', 'Tactician', 'Damager']);
   await expect(roles.locator('li span')).toHaveText(['5 games', '4 games', '1 game']);
@@ -1044,7 +1060,7 @@ test('dashboard ranks roles from the selected player and filtered champion games
     id: 'weighted-tie', season: 1, createdAt: date(100), winner: 'blue', winType: 'kills',
     players: [{ name: 'Alice', champion: 'trinkets', team: 'blue' }, { name: 'Bob', champion: 'bain', team: 'orange' }],
   });
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect.poll(() => icons.evaluateAll(images => images.map(image => image.alt))).toEqual(['Pusher', 'Damager', 'Sniper']);
   await expect(roles.locator('li span')).toHaveText(['6 games', '2 games', '2 games']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -1466,7 +1482,7 @@ test('dashboard champion preferences persist and only the named player can edit 
     await expect(settingsButton).toBeFocused();
 
     games.forEach(game => { game.players[0].champion = 'cutter'; });
-    await page.click('#refreshRecords');
+    await reopenGroup(page);
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Brogan.webp');
     await expect(page.locator('.records-dashboard-lineup li')).toHaveCount(3);
     await settingsButton.click();
@@ -1501,7 +1517,7 @@ test('dashboard champion preferences persist and only the named player can edit 
     await expect(backdrop).toHaveAttribute('src', 'avatars_full/cutter.webp');
     await page.keyboard.press('Escape');
     games.forEach(game => { game.players[0].champion = 'arien'; });
-    await page.click('#refreshRecords');
+    await reopenGroup(page);
     await expect(icon).toHaveAttribute('src', 'CharacterIcons/Arien.webp');
     await settingsButton.click();
     await expect(champion).toHaveValue('');
@@ -1527,10 +1543,10 @@ test('dashboard asks for a player when the main-menu name has no games', async (
     id: 'one', createdAt: '2026-06-01T12:00:00.000Z', winner: 'blue', winType: 'kills',
     players: [{ name: 'Alice', champion: 'arien', team: 'blue' }, { name: 'Host', champion: 'bain', team: 'orange' }],
   }];
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(page.locator('#dashboardPlayer')).toHaveValue('host');
   games[0].players[1].name = 'Bob';
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(page.locator('#dashboardPlayer')).toHaveValue('');
   await expect(page.locator('#recordsDashboardContent')).toContainText('Choose a player');
   await page.selectOption('#dashboardPlayer', 'alice');
@@ -1957,7 +1973,7 @@ test('larger match cards rotate every three seconds and align entries like regul
       await expect(entries.locator('[data-view-dashboard]')).toHaveText(
         champions.slice(from, to).map((_, index) => new RegExp(`${team}player${from + index + 1}`, 'i'))
       );
-      await expect(entries.locator('[data-filter-champion]')).toHaveCount(to - from);
+      await expect(entries.locator('[data-champion-page]')).toHaveCount(to - from);
       const art = match.locator(`.${team} .records-match-art:visible img`);
       await expect(art).toHaveCount(to - from);
       for (let index = from; index < to; index++) {
@@ -2170,7 +2186,7 @@ test('champion standings combine players and update after editing games', async 
       { name: 'Carol', champion: 'arien', team: 'blue' }, { name: 'Diane', champion: 'brogan', team: 'orange' },
     ] },
   ];
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   const arien = page.locator('#recordsChampionStats .records-champion-total', { hasText: 'Arien' });
   const bain = page.locator('#recordsChampionStats .records-champion-total', { hasText: 'Bain' });
   const brogan = page.locator('#recordsChampionStats .records-champion-total', { hasText: 'Brogan' });
@@ -2274,7 +2290,7 @@ test('spectators view a group without joining its roster or editing', async ({ p
   await page.click('#dashboardTab');
   await page.selectOption('#dashboardPlayer', 'alice');
   await expect(page.locator('#recordsDashboard')).toContainText('1 win');
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(page.locator('#recordsStatus')).toHaveText('');
   await expect(page.locator('#recordsSpectatorNotice')).toBeVisible();
   await expect(page.locator('#showGameForm')).toBeHidden();
@@ -2431,7 +2447,7 @@ test('creators can delegate access and remove roster players without changing hi
     host.once('dialog', dialog => dialog.accept());
     await host.getByRole('button', { name: 'Grant creator access to Alice' }).click();
     await expect(host.locator('#recordsStatus')).toContainText('Creator access granted');
-    await member.click('#refreshRecords');
+    await reopenGroup(member);
     await expect(member.getByRole('button', { name: 'Remove Host from group' })).toBeVisible();
     member.once('dialog', dialog => dialog.accept());
     await member.getByRole('button', { name: 'Remove Alice from group' }).click();
@@ -2746,6 +2762,16 @@ test('only the player’s own dashboard celebrates new challenges and mastery, o
   await expect(celebrations).toContainText('On fire I');
   await expect(celebrations).toContainText('Arien · Level I');
   await expect(celebrations.locator('.records-celebration')).toHaveCSS('animation-name', 'records-celebrate');
+  await expect(celebrations.getByRole('button', { name: /Arien · Level I/ })).toHaveCount(0);
+  const firstChallenge = celebrations.getByRole('button', { name: /On fire I/ });
+  await firstChallenge.focus();
+  await page.keyboard.press('Enter');
+  const dashboard = page.locator('#recordsDashboardContent');
+  const challenges = dashboard.getByRole('tabpanel', { name: 'Challenges' });
+  const firstCard = challenges.locator('[data-challenge="on-fire-1"]');
+  await expect(dashboard.getByRole('tab', { name: 'Challenges' })).toHaveAttribute('aria-selected', 'true');
+  await expect(firstCard).toBeFocused();
+  await expect(firstCard).toBeInViewport();
 
   const check = page.waitForResponse('**/dashboard-celebrations');
   await page.reload();
@@ -2757,13 +2783,24 @@ test('only the player’s own dashboard celebrates new challenges and mastery, o
   games.push(game(3), game(4), game(5));
   await page.click('#homeTab');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.click('#refreshRecords');
+  await reopenGroup(page);
   await expect(page.locator('#recordsTotalGames')).toHaveText('5');
   await page.click('#dashboardTab');
   await expect(celebrations).toContainText('Comfort pick');
   await expect(celebrations).toContainText('Arien · Level II');
   await expect(celebrations.getByText('Arien · Level I', { exact: true })).toHaveCount(0);
   await expect(celebrations.locator('.records-celebration')).toHaveCSS('animation-name', 'none');
+  await dashboard.getByRole('tab', { name: 'Overview' }).click();
+  await dashboard.locator('#dashboardPanel-challenges details').evaluate(details => { details.open = false; });
+  await celebrations.getByRole('button', { name: /Comfort pick/ }).click();
+  const comfortPick = challenges.locator('[data-challenge="comfort-pick"]');
+  await expect(dashboard.getByRole('tab', { name: 'Challenges' })).toHaveAttribute('aria-selected', 'true');
+  await expect(challenges.locator('details')).toHaveAttribute('open', '');
+  await expect(comfortPick).toBeFocused();
+  await expect(comfortPick).toBeInViewport();
+  await celebrations.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(celebrations).toBeEmpty();
+  await expect(page.locator('#dashboardPlayer')).toBeFocused();
 });
 
 test('history and stats share a season filter, group days, page results and filter by lineup', async ({ page }) => {
@@ -2818,9 +2855,8 @@ test('history and stats share a season filter, group days, page results and filt
   await page.selectOption('#historyWithFilter', 'against:carol');
   await expect(page.locator('#recordsHistoryResults [data-game-id]')).toHaveAttribute('data-game-id', 's2-b');
   await page.click('#clearHistoryFilters');
-  await page.locator('[data-game-id="s2-b"] [data-filter-champion="cutter"]').click();
-  await expect(page.locator('#historyChampionFilter')).toHaveValue('cutter');
-  await page.click('#clearHistoryFilters');
+  await expect(page.locator('[data-game-id="s2-b"] [data-champion-page="cutter"]'))
+    .toHaveAttribute('href', '#recordsChampionPage');
 
   await page.click('#homeTab');
   await page.locator('#recordsSeasonArchive').getByRole('button', { name: 'Matches' }).click();

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Card Gallery | Guards of Atlantis II</title>
+  <link rel="stylesheet" href="cards.css?v=767a39249bed" />
+</head>
+<body>
+  <header class="cards-header">
+    <a class="cards-back" href="index.html">← Back to tracker</a>
+    <div>
+      <p class="cards-kicker">GUARDS OF ATLANTIS II</p>
+      <h1>Card Gallery</h1>
+    </div>
+  </header>
+
+  <main class="cards-main">
+    <section class="cards-controls" aria-label="Filter cards">
+      <label>
+        <span>Search</span>
+        <input id="cardSearch" type="search" placeholder="Card or champion name" autocomplete="off" />
+      </label>
+      <label>
+        <span>Champion</span>
+        <select id="championFilter">
+          <option value="">All champions</option>
+        </select>
+      </label>
+    </section>
+    <p id="cardsStatus" class="cards-status" role="status" aria-live="polite">Loading cards…</p>
+    <section id="cardGrid" class="card-grid" aria-label="Cards"></section>
+  </main>
+
+  <dialog id="cardDialog" class="card-dialog" aria-labelledby="cardDialogTitle">
+    <div class="card-dialog-head">
+      <div>
+        <h2 id="cardDialogTitle"></h2>
+        <p id="cardDialogChampion"></p>
+      </div>
+      <button class="card-dialog-close" id="closeCardDialog" type="button" aria-label="Close card preview">×</button>
+    </div>
+    <img id="cardDialogImage" alt="" />
+  </dialog>
+
+  <script src="js/card-gallery.js?v=e65d9caabc95" defer></script>
+</body>
+</html>

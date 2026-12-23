@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Guards of Atlantis II – Turn Tracker</title>
-  <link rel="stylesheet" href="styles.css?v=1dde94a0cd4d" />
+  <link rel="stylesheet" href="styles.css?v=b37caa94153d" />
+  <link rel="stylesheet" href="records-champion.css" />
   <script src="https://goainittracker.onrender.com/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -22,6 +23,7 @@
         <button class="btn btn-primary" id="btnPlayOnline">Play Online</button>
         <button class="btn btn-secondary" id="btnPlayOffline">Play Offline</button>
         <button class="btn btn-secondary" id="btnRecords">Game Records</button>
+        <a class="btn btn-secondary" href="cards.html">Browse Cards</a>
         <button class="btn btn-ghost" id="btnReconnect" style="display:none;">↩ Reconnect</button>
       </div>
 
@@ -302,14 +304,13 @@
             </div>
           </details>
         </div>
-        <div class="records-tabs" role="tablist" aria-label="Group records">
+        <div id="recordsTabs" class="records-tabs" role="tablist" aria-label="Group records">
           <button type="button" id="homeTab" role="tab" aria-selected="true">Home</button>
           <button type="button" id="dashboardTab" role="tab" aria-selected="false">My dashboard</button>
           <button type="button" id="statsTab" role="tab" aria-selected="false">Player stats</button>
           <button type="button" id="championsTab" role="tab" aria-selected="false">Champion stats</button>
           <button type="button" id="historyTab" role="tab" aria-selected="false">Match history</button>
           <button type="button" id="fameTab" role="tab" aria-selected="false">Hall of fame</button>
-          <button type="button" id="refreshRecords" class="records-refresh">Refresh</button>
         </div>
         <div id="recordsHomePanel" class="records-home">
           <h2 id="recordsGroupSummaryTitle" class="records-home-heading">Group stats</h2>
@@ -390,6 +391,29 @@
           <h2 class="records-home-heading">Hall of fame</h2>
           <div id="recordsHallOfFameContent"></div>
         </div>
+        <section id="recordsChampionPage" class="records-champion-page" hidden aria-labelledby="recordsChampionPageTitle">
+          <button type="button" id="recordsChampionBack" class="btn btn-sm btn-ghost records-champion-back">← Back to Game Records</button>
+          <div class="records-champion-hero">
+            <img id="recordsChampionArt" alt="">
+            <div class="records-champion-identity">
+              <span class="records-kicker">CHAMPION</span>
+              <h2 id="recordsChampionPageTitle"></h2>
+              <p id="recordsChampionDetails"></p>
+            </div>
+          </div>
+          <section class="records-champion-cards" aria-labelledby="recordsChampionCardsTitle">
+            <h3 id="recordsChampionCardsTitle">Cards <span id="recordsChampionCardCount"></span></h3>
+            <p id="recordsChampionCardStatus" class="records-champion-card-status" role="status" aria-live="polite"></p>
+            <ul id="recordsChampionCardList" class="records-champion-card-list"></ul>
+          </section>
+          <dialog id="recordsCardPreview" class="records-modal records-champion-card-preview" aria-labelledby="recordsCardPreviewTitle">
+            <form method="dialog" class="records-section-head">
+              <div><h3 id="recordsCardPreviewTitle"></h3><p id="recordsCardPreviewChampion"></p></div>
+              <button type="submit" class="btn btn-sm btn-ghost" aria-label="Close card preview">×</button>
+            </form>
+            <img id="recordsCardPreviewImage" alt="">
+          </dialog>
+        </section>
       </section>
       <section id="gameFormSection" hidden>
         <div class="records-section-head"><div><span class="records-kicker" id="gameFormKicker">NEW MATCH</span><h2 id="gameFormTitle">Record a game</h2></div><div class="records-form-actions"><button class="btn btn-sm btn-danger" id="deleteGame" type="button" hidden>Delete game</button><button class="btn btn-sm btn-ghost" id="cancelGame" type="button">Cancel</button></div></div>
@@ -447,6 +471,6 @@
   <script src="js/abilities.js"></script>
   <script src="js/network.js"></script>
   <script src="js/events.js"></script>
-  <script src="js/records.js?v=1be2d44ac8ff"></script>
+  <script src="js/records.js?v=f057534050f4"></script>
 </body>
 </html>

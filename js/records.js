@@ -13,6 +13,11 @@ window.GoA = window.GoA || {};
   let dashboardView = 'overview';
   let periodSeasonChoice = null;
   let activeRecordTab = 'home';
+  let activeChampionId = null;
+  let championHistoryEntry = false;
+  let championCardCatalogPromise = null;
+  let championPageRequestId = 0;
+  let visibleChampionCards = [];
   const historyPageSize = 20;
   let historyLimit = historyPageSize;
   let eloChanges = new Map();
@@ -91,6 +96,7 @@ window.GoA = window.GoA || {};
         } else if (['history', 'stats', 'champions'].includes(activeRecordTab) && periodSeasonChoice !== null) {
           params.set('season', periodSeasonChoice);
         }
+        if (activeChampionId) params.set('champion', activeChampionId);
       }
     }
     return window.location.pathname + '?' + params.toString().replace(/^records=(?=&|$)/, 'records');
@@ -101,7 +107,7 @@ window.GoA = window.GoA || {};
     if (applyingRoute || element('records').classList.contains('records--shared')) return;
     const url = routeUrl();
     if (url === window.location.pathname + window.location.search) return;
-    const state = { records: true, recordsForm: !element('records').hidden && !element('gameFormSection').hidden };
+    const state = { records: true, recordsForm: !element('records').hidden && !element('gameFormSection').hidden, recordsChampion: activeChampionId };
     try { window.history[replace ? 'replaceState' : 'pushState'](state, '', url); } catch (error) {}
   }
 
@@ -227,6 +233,14 @@ window.GoA = window.GoA || {};
     return champion ? champion.name : id;
   }
 
+  function championPageLink(id) {
+    const champion = GoA.charData(id);
+    if (!champion) return escape(id);
+    return '<a class="records-match-link records-champion-page-link" data-champion-page="' + escape(id) +
+      '" href="#recordsChampionPage" title="View ' + escape(champion.name) + ' artwork and cards">' +
+      escape(champion.name) + '</a>';
+  }
+
   // Face position (x%, y%) in each champion's avatars_full art, so banners crop to the face
   const championFaces = {
     arien: [56, 38], bain: [41, 32], brogan: [47, 29], brynn: [68, 30], cutter: [59, 42], dodger: [51, 40],
@@ -276,7 +290,7 @@ window.GoA = window.GoA || {};
     return '<span class="records-match-player"><img src="' + escape(GoA.charIconPath(player.champion)) + '" alt=""><span>' +
       dashboardLink(player.name, game.season ?? 1) +
       (change == null ? '' : ' <span class="records-match-elo ' + (change > 0 ? 'up' : 'down') + '" title="Elo change">' + signed(change) + '</span>') +
-      '<small><button type="button" class="records-match-link" data-filter-champion="' + escape(player.champion) + '" title="Show games with ' + escape(championName(player.champion)) + '">' + escape(championName(player.champion)) + '</button></small>' +
+      '<small>' + championPageLink(player.champion) + '</small>' +
       (placementGame == null ? '' : '<small class="records-match-placement">Placement game ' + placementGame + '/' + placementGames + '</small>') +
       '</span></span>';
   }
@@ -651,13 +665,13 @@ window.GoA = window.GoA || {};
 
   function matchupHeatmap(matchups) {
     if (!matchups.size) return '<p>No opposing champions in this period.</p>';
-    const rows = Array.from(matchups, ([id, counts]) => ({ name: championName(id), ...counts }));
+    const rows = Array.from(matchups, ([id, counts]) => ({ id, name: championName(id), ...counts }));
     rows.sort((a, b) => (b.wins + b.losses) - (a.wins + a.losses) || a.name.localeCompare(b.name));
     const max = Math.max(...rows.map(row => Math.max(row.wins, row.losses)));
     return '<p class="records-dashboard-hint">One result per opposing champion in each game. Stronger color means more wins or losses.</p>' +
       '<table class="records-heatmap records-matchup-heatmap" aria-label="Results against opposing champions">' +
       '<thead><tr><th scope="col">Opponent</th><th scope="col">Wins</th><th scope="col">Losses</th></tr></thead><tbody>' +
-      rows.map(row => '<tr><th scope="row">' + escape(row.name) + '</th>' + heatCell(row.wins, max, 'win') +
+      rows.map(row => '<tr><th scope="row">' + championPageLink(row.id) + '</th>' + heatCell(row.wins, max, 'win') +
         heatCell(row.losses, max, 'loss') + '</tr>').join('') + '</tbody></table>';
   }
 
@@ -772,7 +786,7 @@ window.GoA = window.GoA || {};
   function masteryRow(id, points, stats) {
     const level = masteryLevels.find(([minimum]) => points >= minimum)?.[1];
     return '<div class="records-stat records-champion-total records-mastery-row records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) +
-      '" alt=""><span><strong>' + escape(championName(id)) + '</strong><small>' + (level ? 'Level ' + level : 'No mastery badge') + '</small>' +
+      '" alt=""><span><strong>' + championPageLink(id) + '</strong><small>' + (level ? 'Level ' + level : 'No mastery badge') + '</small>' +
       (stats ? '<small>' + winCount(stats.wins) + ' / ' + gameCount(stats.games) + '</small>' : '') + '</span>' +
       '<span class="records-mastery-display"><span class="records-mastery-badge records-mastery-badge--' + (level || 'unplayed') +
       '" aria-hidden="true"></span>' + masteryPointsLabel(points) + '</span>' +
@@ -1020,7 +1034,10 @@ window.GoA = window.GoA || {};
     celebrationClaims.delete(key);
     if (!claim.items.length) return;
     element('dashboardCelebrations').innerHTML = '<div class="records-celebration"><strong>New achievements</strong><ul>' +
-      claim.items.map(({ art, title, detail }) => '<li>' + art + '<span><small>' + title + '</small><strong>' + escape(detail) + '</strong></span></li>').join('') +
+      claim.items.map(({ art, title, detail, challengeId }) => {
+        const content = art + '<span><small>' + title + '</small><strong>' + escape(detail) + '</strong></span>';
+        return '<li>' + (challengeId ? '<button type="button" class="records-celebration-challenge" data-celebration-challenge="' + escape(challengeId) + '">' + content + '</button>' : content) + '</li>';
+      }).join('') +
       '</ul><button type="button" class="btn btn-sm btn-ghost" id="dismissDashboardCelebrations">Dismiss</button></div>';
   }
 
@@ -1050,7 +1067,7 @@ window.GoA = window.GoA || {};
       const fresh = new Set(unseen);
       claim.items = [
         ...challenges.filter(({ id }) => fresh.has('challenge:' + id)).map(({ id, name }) => ({
-          art: challengeBadge(id, name + ' badge'), title: 'Challenge unlocked', detail: name,
+          art: challengeBadge(id, name + ' badge'), title: 'Challenge unlocked', detail: name, challengeId: id,
         })),
         ...levels.filter(([id, level]) => fresh.has('mastery:' + id + ':' + level)).map(([id, level]) => {
           const label = masteryLevels[masteryLevels.length - level][1];
@@ -1087,7 +1104,7 @@ window.GoA = window.GoA || {};
       : target === 1 ? 'Not unlocked yet'
         : unit === 'Elo' ? 'Peak Elo ' + (value || '—') + ' / ' + target
           : shown + ' / ' + target + (unit ? ' ' + unit : '');
-    return '<li class="records-challenge' + (unlocked ? ' is-unlocked' : '') + '" data-challenge="' + id + '">' +
+    return '<li class="records-challenge' + (unlocked ? ' is-unlocked' : '') + '" data-challenge="' + id + '" tabindex="-1">' +
       challengeBadge(unlocked ? id : 'locked', name + (unlocked ? ' badge' : ' badge (locked)')) +
       '<span><strong>' + escape(name) + '</strong><small>' + escape(description) + '</small>' +
       '<small class="records-challenge-status">' + status + '</small>' +
@@ -1261,7 +1278,7 @@ window.GoA = window.GoA || {};
     const lineupItems = dashboardLineupSlots.map(([slot, label]) => {
       const id = preferredLineup[slot];
       return id && GoA.charData(id) ? '<li class="records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span><small>' + label +
-        '</small><strong>' + escape(championName(id)) + '</strong></span></li>' : '';
+        '</small><strong>' + championPageLink(id) + '</strong></span></li>' : '';
     }).filter(Boolean).join('');
     content.innerHTML =
       '<div class="records-dashboard-rating' + (canCustomize ? ' has-settings' : '') + '" style="--dashboard-accent:' + escape(accent) + '">' + (featuredChampion ? '<img class="records-dashboard-backdrop" src="' + escape(GoA.charAvatarPath(featuredChampion)) + '" alt="" aria-hidden="true">' : '') + leagueBadge(league) + '<div>' +
@@ -1270,7 +1287,7 @@ window.GoA = window.GoA || {};
       '<p class="records-rating">Rating: <strong>' + ratingLabel(rating) + '</strong></p>' +
       (recentChanges.length ? '<p class="records-elo-delta"><span class="' + (lastChange < 0 ? 'loss' : 'win') + '">' + signed(lastChange) + '</span> last game' +
         (recentChanges.length > 1 ? ' · <span class="' + (recentChange < 0 ? 'loss' : 'win') + '">' + signed(recentChange) + '</span> over last ' + recentChanges.length + ' games' : '') + '</p>' : '') + '</div>' +
-      (featuredChampion ? '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + escape(championName(featuredChampion)) + '</figcaption></figure>' : '') +
+      (featuredChampion ? '<figure class="records-dashboard-champion"><img src="' + escape(GoA.charIconPath(featuredChampion)) + '" alt="' + escape(championName(featuredChampion)) + '"><figcaption>' + (preferredChampion ? 'Chosen champion' : 'Most played') + '<br>' + championPageLink(featuredChampion) + '</figcaption></figure>' : '') +
       (canCustomize ? '<button type="button" id="dashboardSettingsButton" class="records-settings-button" aria-label="Dashboard settings" aria-haspopup="dialog" aria-controls="dashboardSettings">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>' : '') + '</div>' +
       (lineupItems ? '<ul class="records-dashboard-lineup" aria-label="Champion lineup">' + lineupItems + '</ul>' : '') +
@@ -1299,7 +1316,7 @@ window.GoA = window.GoA || {};
       (eloScores.length ? dashboardSection('Elo over time', '<p class="records-dashboard-hint">' + eloSummary + '</p>' + eloChart(eloScores), 'records-elo-history') : '') : emptyPeriod),
         champions:
       dashboardSection('Champion pool', (games.length ? '<p class="records-dashboard-hint">Most played: ' +
-        escape(championName(championList[0][0])) + ' (' + gameCount(championList[0][1].games) + ')</p>' : '') +
+          championPageLink(championList[0][0]) + ' (' + gameCount(championList[0][1].games) + ')</p>' : '') +
         '<p class="records-dashboard-hint">Mastery carries over between seasons. Wins add ' + masteryWin + ' points, plus ' + masteryStreakBonus +
           ' for each consecutive win on that champion (up to +' + masteryStreakBonusMax + '); a loss adds ' + masteryLoss + ' points.</p>' +
         dashboardRows('dashboardMoreChampions', pool, id => masteryRow(id, pointsFor(id), champions.get(id)))) +
@@ -1566,7 +1583,7 @@ window.GoA = window.GoA || {};
     element('recordsOrangeWins').textContent = orangeWins + (orangeWins === 1 ? ' win' : ' wins') + ' / ' + totalGames;
     const mostPlayed = Array.from(champions.entries()).sort((first, second) =>
       second[1] - first[1] || championName(first[0]).localeCompare(championName(second[0])))[0];
-    element('recordsMostPlayedChampion').textContent = mostPlayed ? championName(mostPlayed[0]) : 'No games yet';
+    element('recordsMostPlayedChampion').innerHTML = mostPlayed ? championPageLink(mostPlayed[0]) : 'No games yet';
     element('recordsMostPlayedCount').textContent = mostPlayed ? gameCount(mostPlayed[1]) : '';
 
     const sortedRoster = Array.from(rosterNames.values()).sort((first, second) => first.localeCompare(second));
@@ -1625,7 +1642,7 @@ window.GoA = window.GoA || {};
       const isOwnPlayer = ownPlayer && player.key === ownPlayer;
       return '<details class="records-stat' + (isOwnPlayer ? ' records-stat--self' : '') + sampleClass(player.games) + '"><summary' + sampleTitle(player.games) + '><span class="records-stat-player">' + leagueBadge(league, true) +
         '<span><strong>' + dashboardLink(player.name, ratingSeason) + '</strong>' + (isOwnPlayer ? ' <span class="records-stat-self-label">You</span>' : '') +
-        '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div class="records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + escape(championName(id)) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') +
+        '<small>' + player.wins + ' wins / ' + player.games + ' games · <span class="records-league records-league--' + league + '">' + label + '</span></small></span></span><b>' + percentage(player.wins, player.games) + '</b></summary><div class="records-champion-stats">' + Array.from(player.champions.entries()).sort((first, second) => second[1].games - first[1].games || championName(first[0]).localeCompare(championName(second[0]))).map(([id, champion]) => '<div class="records-champion-banner"' + championBanner(id) + '><img src="' + escape(GoA.charIconPath(id)) + '" alt=""><span>' + championPageLink(id) + '<small>' + champion.wins + ' wins / ' + champion.games + ' games</small></span><b>' + percentage(champion.wins, champion.games) + '</b></div>').join('') +
         '<button type="button" class="btn btn-sm btn-ghost records-view-dashboard" data-view-dashboard="' + escape(player.key) + '">View dashboard →</button></div></details>';
     }).join('') : '<div class="records-empty"><h3>No player stats yet</h3><p>' + emptyText + '</p></div>';
 
@@ -1650,10 +1667,10 @@ window.GoA = window.GoA || {};
     const unplayed = GoA.CHARACTERS.filter(champion => !champions.has(champion.id) && hasRole(champion.id))
       .sort((first, second) => first.name.localeCompare(second.name));
     const unplayedSection = games.length && unplayed.length ? '<details class="records-unplayed"><summary>Never played (' + unplayed.length + ')</summary><div class="records-unplayed-grid">' +
-      unplayed.map(champion => '<span class="records-champion-banner"' + championBanner(champion.id) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt="">' + escape(champion.name) + '</span>').join('') + '</div></details>' : '';
+      unplayed.map(champion => '<span class="records-champion-banner"' + championBanner(champion.id) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt="">' + championPageLink(champion.id) + '</span>').join('') + '</div></details>' : '';
     element('recordsChampionStatsList').innerHTML = championStandings.length
       ? roleSummary + '<div class="records-list-heading"><span>CHAMPION STANDINGS</span><span>WIN RATE</span></div><div class="records-champion-standings">' + championStandings.map(champion =>
-        '<div class="records-stat records-champion-total records-champion-banner' + sampleClass(champion.stats.games) + '"' + sampleTitle(champion.stats.games) + championBanner(champion.id) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + escape(champion.name) + '</strong><small>' + record(champion.stats.wins, champion.stats.games) +
+        '<div class="records-stat records-champion-total records-champion-banner' + sampleClass(champion.stats.games) + '"' + sampleTitle(champion.stats.games) + championBanner(champion.id) + '><img src="' + escape(GoA.charIconPath(champion.id)) + '" alt=""><span><strong>' + championPageLink(champion.id) + '</strong><small>' + record(champion.stats.wins, champion.stats.games) +
         ' · picked in ' + percentage(champion.stats.games, games.length) + ' of games</small><em class="records-champion-tile-games">' + gameCount(champion.stats.games) + '</em></span><b>' + percentage(champion.stats.wins, champion.stats.games) + '</b></div>').join('') + '</div>' + unplayedSection
       : (roles.length && games.length ? roleSummary + '<div class="records-empty"><h3>No ' + escape(roles.join(matchAll ? ' + ' : ' or ')) + ' champions played</h3><p>Try other roles.</p></div>' + unplayedSection
         : '<div class="records-empty"><h3>No champion stats yet</h3><p>' + emptyText + '</p></div>');
@@ -2008,7 +2025,6 @@ window.GoA = window.GoA || {};
     } catch (error) { status(error.message, true); button.disabled = false; }
   });
   element('changeGroup').addEventListener('click', () => selectView('entry'));
-  element('refreshRecords').addEventListener('click', () => openGroup(group.code, '', group.spectator));
   async function changeSeason(action) {
     if (!group || !group.canManageSeasons || group.spectator) {
       status('Only the original group creator can manage seasons.', true);
@@ -2103,15 +2119,148 @@ window.GoA = window.GoA || {};
     button.disabled = false;
   });
   const recordTabs = { home: 'recordsHomePanel', history: 'recordsHistory', dashboard: 'recordsDashboard', stats: 'recordsStats', champions: 'recordsChampionStats', fame: 'recordsHallOfFame' };
-  function showRecordTab(tab) {
+  function showRecordTab(tab, replaceUrl = false) {
+    activeChampionId = null;
+    championHistoryEntry = false;
+    championPageRequestId++;
+    visibleChampionCards = [];
+    element('recordsChampionPage').hidden = true;
+    element('recordsTabs').hidden = false;
+    const preview = element('recordsCardPreview');
+    if (preview.open) preview.close();
     Object.keys(recordTabs).forEach(name => { element(name + 'Tab').setAttribute('aria-selected', String(name === tab)); element(recordTabs[name]).hidden = name !== tab; });
     element('recordsPeriodFilters').hidden = !['history', 'stats', 'champions'].includes(tab);
     activeRecordTab = tab;
     updateFiltersToggle();
     if (tab === 'dashboard') checkDashboardCelebrations();
     else element('dashboardCelebrations').replaceChildren();
-    syncUrl();
+    syncUrl(replaceUrl);
   }
+  function loadChampionCardCatalog() {
+    if (!championCardCatalogPromise) {
+      championCardCatalogPromise = fetch('cards/cards.json')
+        .then(response => {
+          if (!response.ok) throw new Error('Card catalog request failed (' + response.status + ').');
+          return response.json();
+        })
+        .then(catalog => {
+          if (!catalog || !Array.isArray(catalog.cards)) throw new Error('Card catalog has an invalid format.');
+          return catalog.cards;
+        })
+        .catch(error => {
+          championCardCatalogPromise = null;
+          throw error;
+        });
+    }
+    return championCardCatalogPromise;
+  }
+  function openChampionPage(id) {
+    const champion = GoA.charData(id);
+    if (!champion) { status('Champion not found.', true); return; }
+    activeChampionId = champion.id;
+    championHistoryEntry = !applyingRoute;
+    const requestId = ++championPageRequestId;
+    visibleChampionCards = [];
+    Object.values(recordTabs).forEach(panelId => { element(panelId).hidden = true; });
+    element('recordsTabs').hidden = true;
+    element('recordsPeriodFilters').hidden = true;
+    element('recordsChampionPage').hidden = false;
+    element('recordsChampionPageTitle').textContent = champion.name;
+    element('recordsChampionDetails').textContent = [champion.subtitle, champion.roles.join(' · ')].filter(Boolean).join(' · ');
+    const art = element('recordsChampionArt');
+    art.src = GoA.charAvatarPath(champion.id);
+    art.alt = 'Full artwork for ' + champion.name;
+    element('recordsChampionCardCount').textContent = '';
+    element('recordsChampionCardList').replaceChildren();
+    const cardStatus = element('recordsChampionCardStatus');
+    cardStatus.classList.remove('is-error');
+    cardStatus.textContent = 'Loading cards...';
+    syncUrl();
+
+    loadChampionCardCatalog().then(cards => {
+      if (requestId !== championPageRequestId || activeChampionId !== champion.id) return;
+      visibleChampionCards = cards.filter(card => card.championId === champion.id);
+      if (!visibleChampionCards.length) throw new Error('No cards are mapped to ' + champion.name + '.');
+      const fragment = document.createDocumentFragment();
+      visibleChampionCards.forEach(card => {
+        const item = document.createElement('li');
+        item.className = 'records-champion-card';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'records-champion-card-open';
+        button.dataset.championCard = card.id;
+        button.setAttribute('aria-label', 'View ' + card.name);
+        const image = document.createElement('img');
+        image.src = card.image;
+        image.alt = card.name + ' card';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        const details = document.createElement('span');
+        details.className = 'records-champion-card-info';
+        const name = document.createElement('strong');
+        name.textContent = card.name;
+        const metadata = document.createElement('small');
+        metadata.textContent = [card.pack, card.color, card.level ? 'Level ' + card.level : ''].filter(Boolean).join(' · ');
+        details.append(name, metadata);
+        button.append(image, details);
+        item.appendChild(button);
+        fragment.appendChild(item);
+      });
+      element('recordsChampionCardList').replaceChildren(fragment);
+      element('recordsChampionCardCount').textContent = '(' + visibleChampionCards.length + ')';
+      cardStatus.textContent = visibleChampionCards.length + ' cards for ' + champion.name + '.';
+    }).catch(error => {
+      if (requestId !== championPageRequestId || activeChampionId !== champion.id) return;
+      console.error('Could not load cards for ' + champion.name + '.', error);
+      cardStatus.textContent = 'Could not load ' + champion.name + '\'s cards: ' + error.message;
+      cardStatus.classList.add('is-error');
+    });
+  }
+  element('recordsChampionCardList').addEventListener('error', event => {
+    if (event.target instanceof HTMLImageElement && activeChampionId) {
+      const message = 'Could not load the image for ' + event.target.alt + '.';
+      element('recordsChampionCardStatus').textContent = message;
+      element('recordsChampionCardStatus').classList.add('is-error');
+    }
+  }, true);
+  element('recordsChampionArt').addEventListener('error', () => {
+    if (!activeChampionId) return;
+    const message = 'Could not load ' + championName(activeChampionId) + ' artwork.';
+    element('recordsChampionCardStatus').textContent = message;
+    element('recordsChampionCardStatus').classList.add('is-error');
+  });
+  element('records').addEventListener('click', event => {
+    const championLink = event.target.closest('[data-champion-page]');
+    if (championLink) {
+      event.preventDefault();
+      openChampionPage(championLink.dataset.championPage);
+      return;
+    }
+    const cardButton = event.target.closest('[data-champion-card]');
+    if (!cardButton) return;
+    const card = visibleChampionCards.find(item => item.id === cardButton.dataset.championCard);
+    if (!card || !activeChampionId) return;
+    element('recordsCardPreviewTitle').textContent = card.name;
+    element('recordsCardPreviewChampion').textContent = championName(activeChampionId);
+    const image = element('recordsCardPreviewImage');
+    image.src = card.image;
+    image.alt = card.name + ' card';
+    element('recordsCardPreview').showModal();
+  });
+  element('recordsChampionBack').addEventListener('click', () => {
+    if (!activeChampionId) return;
+    if (championHistoryEntry) {
+      championHistoryEntry = false;
+      window.history.back();
+    } else showRecordTab(activeRecordTab, true);
+  });
+  element('recordsCardPreviewImage').addEventListener('error', () => {
+    if (activeChampionId) {
+      const message = 'Could not load the image for ' + element('recordsCardPreviewTitle').textContent + '.';
+      element('recordsChampionCardStatus').textContent = message;
+      element('recordsChampionCardStatus').classList.add('is-error');
+    }
+  });
   Object.keys(recordTabs).forEach(tab => element(tab + 'Tab').addEventListener('click', () => { highlightGameId = null; showRecordTab(tab); }));
   element('dashboardPlayer').addEventListener('change', event => {
     element('dashboardCelebrations').replaceChildren();
@@ -2121,6 +2270,20 @@ window.GoA = window.GoA || {};
     syncUrl(true);
   });
   element('dashboardCelebrations').addEventListener('click', event => {
+    const challenge = event.target.closest('[data-celebration-challenge]');
+    if (challenge) {
+      showDashboardView('challenges');
+      const card = Array.from(element('dashboardPanel-challenges').querySelectorAll('[data-challenge]'))
+        .find(item => item.dataset.challenge === challenge.dataset.celebrationChallenge);
+      if (card) {
+        card.closest('details').open = true;
+        card.scrollIntoView({ block: 'center' });
+        card.focus({ preventScroll: true });
+      } else {
+        status('Could not find that challenge on your dashboard.', true);
+      }
+      return;
+    }
     if (event.target.closest('#dismissDashboardCelebrations')) {
       element('dashboardCelebrations').replaceChildren();
       element('dashboardPlayer').focus();
@@ -2311,10 +2474,6 @@ window.GoA = window.GoA || {};
     }
     const player = event.target.closest('[data-view-dashboard]');
     if (player) { openPlayerDashboard(player); return; }
-    const filter = event.target.closest('[data-filter-champion]');
-    if (!filter) return;
-    element('historyChampionFilter').value = filter.dataset.filterChampion;
-    refilterHistory();
   });
   element('recordsStatsList').addEventListener('click', event => {
     const button = event.target.closest('[data-view-dashboard]');
@@ -2483,14 +2642,6 @@ window.GoA = window.GoA || {};
     if (event.target.closest('[data-view-history]')) { resetHistoryFilters(); renderHistory(); showRecordTab('history'); return; }
     const player = event.target.closest('[data-view-dashboard]');
     if (player) { openPlayerDashboard(player); return; }
-    const filter = event.target.closest('[data-filter-champion]');
-    if (filter) {
-      resetHistoryFilters();
-      element('historyChampionFilter').value = filter.dataset.filterChampion;
-      renderHistory();
-      showRecordTab('history');
-      return;
-    }
     editFromMatchCard(event);
   });
   element('cancelGame').addEventListener('click', () => {
@@ -2616,6 +2767,7 @@ window.GoA = window.GoA || {};
     const groupRoute = !!linkedCode || params.has('tab') || params.has('form');
     const code = linkedCode || (groupRoute ? (group ? group.code : (storage.get('goa_record_group') || '').toUpperCase()) : '');
     const leavingForm = !element('gameFormSection').hidden && params.get('form') === null;
+    const enteringGroup = element('records').hidden || !element('recordsEntry').hidden;
     applyingRoute = true;
     try {
       showRecordsScreen();
@@ -2624,7 +2776,7 @@ window.GoA = window.GoA || {};
         selectView('entry');
         return;
       }
-      if (!group || group.code !== code) {
+      if (!group || group.code !== code || enteringGroup) {
         element('groupCodeInput').value = code;
         selectView('entry');
         const member = !!normalizeName(GoA.getPlayerName()) && storage.get(memberStorageKey) === code;
@@ -2653,6 +2805,8 @@ window.GoA = window.GoA || {};
       renderGroup();
       selectView('group');
       showRecordTab(tab);
+      const championId = params.get('champion');
+      if (championId) openChampionPage(championId);
       if (leavingForm) { revealOrigin(formOrigin); formOrigin = null; }
     } finally {
       applyingRoute = false;
